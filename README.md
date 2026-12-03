@@ -1,82 +1,151 @@
-﻿# Project-A — lab equipment borrowing
+# Swinburne Vietnam · Qualcomm Lab Management
 
-Lab borrow system: an Expo app (students and teachers), a Node/Express backend, a
-Python FastAPI face + scan service (reached only through Node), Postgres, and an
-admin web app (`frontend/`) that also hosts the attendance kiosk and face
-registration pages.
+Capstone Project B (COS40006): a borrow–return system for the Qualcomm Lab's equipment
+(Arduino boards and a 36-slot sensor kit) at Swinburne Vietnam.
 
-Requires: Node.js 22, PostgreSQL 18, Python 3, Expo Go on the phones.
+- **Student app** (Expo / React Native, runs in Expo Go): see the timetable, borrow a board by
+  scanning its QR sticker, return it with an AI check of the board or kit, track borrowing
+  history, send requests, and check in to class.
+- **Admin web** (React + Vite): dashboard, classes, inventory, reservations, returns,
+  requests, QR sticker registration with the webcam, faces, notifications, checklist and
+  feedback. It also hosts the attendance **kiosk** and the **face registration** page.
+- **Backend** (Node.js / Express + PostgreSQL), with a **Python FastAPI service** for face
+  recognition and RF-DETR detection of boards and sensor-kit slots.
 
-## First-time setup
+![Admin dashboard](docs/screenshots/dashboard.png)
 
-1. **Backend** — `cd backend`, `npm install`, copy `.env.example` to `.env` and fill in
-   the database login, `SESSION_SECRET` and `KIOSK_KEY` (a long random string).
-2. **Database** — `npm run migrate` (applies `database/migrations/*` in order).
-3. **Python** — in the venv: `pip install deepface==0.0.99 rfdetr==1.12.1 fastapi uvicorn
-   python-dotenv pillow numpy torch tensorflow tf-keras`. Model weights go in
-   `backend/services/face/scan_weights/` (`kit_weights.pt`, `single_items_weights.pt`;
-   not in git). The anti-spoofing weights download on the first start.
-4. **Web** — `cd frontend`, `npm install`, copy `.env.example` to `.env` (leave
-   `VITE_API_URL` empty).
-5. **App** — `cd my-app`, `npm install`, copy `.env.example` to `.env`.
+## Screenshots
 
-## Demo startup (every time)
+| Login | Inventory (real boards) | QR stickers |
+|---|---|---|
+| ![Login](docs/screenshots/login.png) | ![Inventory](docs/screenshots/inventory.png) | ![QR stickers](docs/screenshots/qr-stickers.png) |
 
-Run each in its own terminal, in this order.
+## Repository layout
 
-1. **Point everything at this PC's IP** (after any network change):
-   `cd backend` → `npm run set-ip` (or `npm run set-ip -- 192.168.1.78`; `-- --dry-run` to preview).
-2. **Demo data** — `npm run seed:demo` creates a class starting *now* (teacher1 with
-   user1–user4) and links every item to it. `npm run seed:demo -- --starts-in 60`
-   demos "class in one hour". user5 has no classes (shows the request flow).
-3. **Python face + scan service** (stays on this PC; only Node calls it):
-   `cd backend\services\face` →
-   `C:\venvs\.venv\Scripts\python.exe -m uvicorn face_service:app --host 127.0.0.1 --port 8000`
-   (wait for "index ready": it loads the models, anti-spoofing and face index first).
-4. **Backend** — `cd backend` → `npm run dev` (http on 3000; the phone app uses this).
-5. **Admin web + kiosk** — `cd frontend` → `npm run dev` → `https://<PC IP>:5173`
-   (`/admin/...`, `/kiosk`, `/face/register`).
-6. **App** — `cd my-app` → `npx expo start -c` (the `-c` clears Metro's cache; always
-   use it after an IP change, or the old address stays baked in).
-
-### Firewall (once, PowerShell as administrator)
-
-```powershell
-New-NetFirewallRule -DisplayName "Project-A demo" -Direction Inbound -Protocol TCP -LocalPort 3000,3443,5173,8081 -Action Allow -Profile Private
+```
+Code/                 source code
+  backend/            Express API, migrations runner, demo seed, Python face + scan service
+  frontend/           admin web, kiosk and face registration (https://<PC IP>:5173)
+  my-app/             student / teacher app (Expo)
+  database/           base dump and SQL migrations 001–018
+project-b-scripts/    Windows scripts: setup-demo.ps1 (once), start-demo.ps1 (every demo)
+weights/              RF-DETR model weights (Git LFS): kit_weights.pt, single_items_weights.pt
+docs/screenshots/     images used in this README
 ```
 
-Port 8000 (Python) is deliberately not opened. Use a *Private* Wi-Fi profile.
+```mermaid
+flowchart LR
+  App[Expo app<br/>phone] -->|http :3000| API[Node / Express]
+  Web[Admin web + kiosk<br/>https :5173] -->|/api| API
+  API --> DB[(PostgreSQL)]
+  API -->|localhost :8000| AI[Python FastAPI<br/>face + RF-DETR scan]
+```
 
-### Kiosk tablet
+## Requirements
 
-- Open `https://<PC IP>:5173/kiosk` (attendance) or `/face/register`, accept the
-  certificate warning once (local mkcert certificate), enter `KIOSK_KEY` once.
-- Cameras need https; the dev server proxies `/api`, so the page never calls an http API.
-- Registration never replaces an existing face: clear it in the admin web (**Faces**).
+On the Windows PC that runs the demo:
 
-### One address for everything (optional, for a tunnel)
+- [Git](https://git-scm.com/) and [Git LFS](https://git-lfs.com/) (the weights are stored with LFS)
+- [Node.js 22](https://nodejs.org/) or newer
+- [Python 3.11–3.13](https://www.python.org/)
+- [PostgreSQL](https://www.postgresql.org/download/windows/) (18 restores `database/project_a.dump`
+  directly; older versions use `project-b-scripts/project_b_any_pg.sql` automatically)
 
-`cd frontend` → `npm run build:served`, then start the backend with `SERVE_WEB=true`:
-the backend serves the admin web, kiosk and API on one origin. For tablet cameras over
-the LAN set `SSL_KEY_PATH` / `SSL_CERT_PATH` (e.g. the mkcert files in
-`%USERPROFILE%\.vite-plugin-mkcert\`) to add `https://<PC IP>:3443`. Behind a TLS
-tunnel, forward to port 3000 and set `TRUST_PROXY=true`.
+On each phone: **Expo Go**, connected to the **same Wi-Fi** as the PC.
 
-## Demo accounts
+## Quick start (Windows)
 
-From the mock directory (`backend/services/mockDirectory.js`): students `user1`–`user5`,
-teachers `teacher1`–`teacher3`. An account is created on its **first login with the
-password typed then**. The admin account is the existing `admin` user.
+### 1. Get the code
 
-## Tests
+```powershell
+git lfs install
+git clone https://github.com/phu1009/Project-B-Qualcomm-Lab.git
+cd Project-B-Qualcomm-Lab
+```
 
-- Backend: `cd backend` → `npm test` (clones the dev DB schema into `project_a_test`).
-- Python rules: `cd backend\services\face` → `C:\venvs\.venv\Scripts\python.exe -m unittest test_face_checks test_face_index`.
-- App: `cd my-app` → `npx tsc --noEmit` and `npx expo lint`. Web: `cd frontend` → `npx eslint src`.
+If the two `.pt` files in `weights\` are only a few hundred bytes, LFS was not installed
+when you cloned: run `git lfs pull`.
+
+### 2. Set up once
+
+```powershell
+cd project-b-scripts
+powershell -ExecutionPolicy Bypass -File .\setup-demo.ps1
+```
+
+The script asks for your PostgreSQL `postgres` password once, then:
+
+1. checks Git, Node.js, Python and PostgreSQL;
+2. creates the `.env` files (database login, session secret, kiosk key);
+3. creates the `project_a` database, loads the base data and runs every migration;
+4. installs the npm packages of `backend`, `frontend` and `my-app`;
+5. creates the Python venv `C:\venvs\project-b` (torch, tensorflow, deepface, rfdetr: the first
+   time takes 5–15 minutes) and copies the weights into `Code\backend\services\face\scan_weights`;
+6. points the app and web at this PC's LAN IP and seeds the demo data.
+
+It is safe to run again: finished steps are skipped. The kiosk key it prints is in
+`Code\backend\.env` (`KIOSK_KEY`).
+
+Allow the phones to reach the PC (PowerShell **Run as administrator**, once):
+
+```powershell
+New-NetFirewallRule -DisplayName "Project-B demo" -Direction Inbound -Protocol TCP -LocalPort 3000,3443,5173,8081 -Action Allow -Profile Private
+```
+
+### 3. Start the demo (every time)
+
+```powershell
+cd project-b-scripts
+powershell -ExecutionPolicy Bypass -File .\start-demo.ps1
+```
+
+It updates the IP, creates a demo class that starts now (teacher1 with user1–user4), and opens
+four windows in order: **Python service :8000**, **backend :3000**, **admin web :5173** and
+**Expo**. Options: `-StartsIn 60` makes the demo class start in 60 minutes; `-NoSeed` keeps the
+existing data.
+
+| What | Where |
+|---|---|
+| Admin web | `https://localhost:5173/admin` (other devices: `https://<PC IP>:5173/admin`) |
+| Attendance kiosk | `https://<PC IP>:5173/kiosk` |
+| Face registration | `https://<PC IP>:5173/face/register` |
+| Student app | scan the QR code in the Expo window with Expo Go |
+
+The first time Vite starts it asks to install a local HTTPS certificate (mkcert): accept it,
+because the kiosk and face pages need HTTPS for the camera.
+
+### Demo accounts
+
+| Role | Accounts | Password |
+|---|---|---|
+| Admin | `admin` | `admin` |
+| Students | `user1` – `user5` (`user5` has no class, to show the request flow) | same as the ID |
+| Teachers | `teacher1` – `teacher3` | same as the ID |
+
+### Demo flow
+
+1. **Register stickers** — admin web → *QR stickers* → *Scan*, hold each board's sticker to the webcam.
+2. **Borrow** — log in to the app as user1 and scan a board's QR sticker; the borrow is recorded.
+3. **Return** — app → *History* → *Return*: the camera checks the board (or the 36 kit slots) with RF-DETR.
+4. **Check in** — register a face on `/face/register`, look at `/kiosk`, then scan the one-time QR
+   (valid 60 s) in the app's *Check in to class*.
+5. **Admin** — follow everything on the dashboard, reservations, returns and notifications.
 
 ## Troubleshooting
 
-- App says it cannot reach the API: run `npm run set-ip`, restart the backend, `npx expo start -c`.
-- Kiosk page stuck on "Loading…" or camera blocked: open it with `https://`, not `http://`.
-- "Face service is unavailable": start the Python service (step 3) and wait for "index ready".
-- Per-frame scan logging: `SCAN_DEBUG=true` in `backend/.env` (optionally `SCAN_DEBUG_SAVE_DIR`).
+| Problem | Fix |
+|---|---|
+| App says it cannot reach the server | PC and phone on the same Wi-Fi; firewall rule above; rerun `start-demo.ps1` after any network change (it rewrites the IP and clears Metro's cache). |
+| Kiosk: "No class check-in is open for you" | The student has no class right now. Rerun `start-demo.ps1` to create a fresh demo class. |
+| Face registration: "already registered" | Use another student, or delete the face in admin web → *Faces*. |
+| `ERR_CERT` / camera blocked on a tablet | Open `https://<PC IP>:5173` and accept the certificate, or install the mkcert root CA on the tablet. |
+| Python window: a DLL "blocked by Application Control policy" | A Windows policy (Smart App Control or a managed-device policy) is blocking a Python package. Run the demo on a PC without that policy. |
+| `weights\*.pt` are tiny text files | `git lfs pull` |
+
+Running each part by hand, the environment variables and the test commands are described in
+[`Code/README.md`](Code/README.md).
+
+## Credits
+
+Built by the Project B team (COS40006, Swinburne University of Technology, Vietnam) on top of the
+team's Project A code base. The Swinburne logo belongs to Swinburne University of Technology.
