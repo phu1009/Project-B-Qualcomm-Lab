@@ -70,7 +70,9 @@ const ALREADY_REGISTERED =
 export const checkStudentForFaceScan = async (id, mode) => {
   if (mode !== 'face-registration')
     throw new AppError('Attendance check-in now uses the attendance kiosk', 400);
-  const known = await getMockUser(String(id).trim());
+  const cleanId = String(id).trim();
+  // Directory people, plus accounts the lab admin created on the Students page.
+  const known = (await getMockUser(cleanId)) ?? (await getUserByUserId(cleanId));
   if (!known || !BORROWER_ROLES.has(known.role))
     throw new AppError('No student or teacher with that id', 404);
   if (await hasUserFace(known.id)) throw new AppError(ALREADY_REGISTERED, 409);

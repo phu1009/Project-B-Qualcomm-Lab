@@ -20,6 +20,21 @@ const UNITS_PER_ITEM = 1;
 export const KIT_TYPE = { name: 'Sensor kit (6x6)', slot_count: 36 };
 export const KIT_ITEM = 'Sensor Kit';
 const PLACEHOLDER_ITEM = '^device_[0-9]+$';
+// The two labs, in id order: the base data calls them "Lab 1" and "Lab 2". The
+// real boards live in the first one. A name the admin already changed is kept.
+export const LAB_NAMES = ['Qualcomm Lab', 'Asia Lab'];
+const PLACEHOLDER_LAB = /^Lab \d+$/;
+
+export const renameLabs = async (db) => {
+  const { rows } = await db.query('SELECT id, name FROM labs ORDER BY id');
+  let renamed = 0;
+  for (const [i, lab] of rows.slice(0, LAB_NAMES.length).entries()) {
+    if (!PLACEHOLDER_LAB.test(lab.name ?? '') || lab.name === LAB_NAMES[i]) continue;
+    await db.query('UPDATE labs SET name = $2 WHERE id = $1', [lab.id, LAB_NAMES[i]]);
+    renamed += 1;
+  }
+  return renamed;
+};
 
 export const singleItemNames = async (file = SINGLE_CLASSES) => {
   const { classes } = JSON.parse(await readFile(file, 'utf8'));
@@ -82,6 +97,7 @@ const ensureItem = async (db, name, kitTypeId, labId) => {
 export const syncRealDevices = async (db) => {
   const removed = await removePlaceholders(db);
 
+  const labsRenamed = await renameLabs(db);
   const { rows: labs } = await db.query('SELECT id FROM labs ORDER BY id LIMIT 1');
   const labId = labs[0]?.id ?? null;
 
@@ -97,5 +113,5 @@ export const syncRealDevices = async (db) => {
   for (const name of names) await ensureItem(db, name, null, labId);
   await ensureItem(db, KIT_ITEM, kitTypes[0].id, labId);
 
-  return { removed, items: names.length + 1 };
+  return { removed, items: names.length + 1, labsRenamed };
 };

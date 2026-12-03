@@ -101,6 +101,7 @@ const main = async () => {
   console.log(`Synced ${result.synced} mock class slot(s).`);
   console.log(`Real devices: ${result.devices.items} item(s) ready; removed `
     + `${result.devices.removed.items} placeholder item(s) and ${result.devices.removed.slots} all-day test slot(s).`);
+  if (result.devices.labsRenamed) console.log(`Labs renamed: ${result.devices.labsRenamed} (Qualcomm Lab, Asia Lab).`);
   console.log(`Demo class (timetable ${result.timetableId}): ${days[result.day_of_week]} `
     + `${result.start_time}-${result.end_time} ${result.timeZone}, ${DEMO_COURSE}, `
     + `teacher ${DEMO_TEACHER}, students ${DEMO_STUDENTS.join(', ')}.`);

@@ -6,9 +6,9 @@ Capstone Project B (COS40006): a borrow–return system for the Qualcomm Lab's e
 - **Student app** (Expo / React Native, runs in Expo Go): see the timetable, borrow a board by
   scanning its QR sticker, return it with an AI check of the board or kit, track borrowing
   history, send requests, and check in to class.
-- **Admin web** (React + Vite): dashboard, classes, inventory, reservations, returns,
-  requests, QR sticker registration with the webcam, faces, notifications, checklist and
-  feedback. It also hosts the attendance **kiosk** and the **face registration** page.
+- **Admin web** (React + Vite): dashboard, classes, student and teacher accounts, inventory,
+  reservations, returns, requests, QR sticker registration with the webcam, faces,
+  notifications, checklist and feedback. It also hosts the attendance **kiosk** and the **face registration** page.
 - **Backend** (Node.js / Express + PostgreSQL), with a **Python FastAPI service** for face
   recognition and RF-DETR detection of boards and sensor-kit slots.
 
@@ -16,9 +16,13 @@ Capstone Project B (COS40006): a borrow–return system for the Qualcomm Lab's e
 
 ## Screenshots
 
-| Login | Inventory (real boards) | QR stickers |
-|---|---|---|
-| ![Login](docs/screenshots/login.png) | ![Inventory](docs/screenshots/inventory.png) | ![QR stickers](docs/screenshots/qr-stickers.png) |
+| Login | Accounts (new student / teacher) |
+|---|---|
+| ![Login](docs/screenshots/login.png) | ![Accounts](docs/screenshots/accounts.png) |
+
+| Inventory (real boards) | QR stickers |
+|---|---|
+| ![Inventory](docs/screenshots/inventory.png) | ![QR stickers](docs/screenshots/qr-stickers.png) |
 
 ## Repository layout
 
@@ -122,8 +126,15 @@ because the kiosk and face pages need HTTPS for the camera.
 | Students | `user1` – `user5` (`user5` has no class, to show the request flow) | same as the ID |
 | Teachers | `teacher1` – `teacher3` | same as the ID |
 
+**New students or teachers:** admin web → *Accounts* → *Students* or *Teachers* tab → type the ID and
+a password (or *Generate*) → *Create account*, then give them the ID and password: they log in to
+the app straight away. A new teacher has every teacher function: pick them as the teacher of a class
+on the *Classes* page; students can choose them as approver or supervising teacher in requests.
+*Reset password* is on each row.
+
 ### Demo flow
 
+0. **Accounts** — admin web → *Accounts*: create a student (e.g. `SWH00123`) and log in with it on the app.
 1. **Register stickers** — admin web → *QR stickers* → *Scan*, hold each board's sticker to the webcam.
 2. **Borrow** — log in to the app as user1 and scan a board's QR sticker; the borrow is recorded.
 3. **Return** — app → *History* → *Return*: the camera checks the board (or the 36 kit slots) with RF-DETR.

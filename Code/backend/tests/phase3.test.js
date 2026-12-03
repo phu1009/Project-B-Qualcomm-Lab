@@ -68,6 +68,7 @@ describe('free teachers', () => {
     assert.deepEqual(res.body.data, [
       { id: 'teacher2', has_account: true },
       { id: 'teacher3', has_account: false },
+      { id: 't1', has_account: true }, // a teacher account outside the directory counts too
     ]);
   });
 });

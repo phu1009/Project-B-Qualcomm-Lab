@@ -81,7 +81,8 @@ describe('teacher role', () => {
     assert.equal(ok.status, 201);
     assert.equal(ok.body.data.teacher_id, 'teacher3');
     const teachers = await app.request('GET', '/api/admin/teachers', null, cookies.admin);
-    assert.deepEqual(teachers.body.data.map((t) => t.id), ['teacher1', 'teacher2', 'teacher3']);
+    // Directory teachers first, then teacher accounts that exist only in the database (t1).
+    assert.deepEqual(teachers.body.data.map((t) => t.id), ['teacher1', 'teacher2', 'teacher3', 't1']);
   });
 });
 

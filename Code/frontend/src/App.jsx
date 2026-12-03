@@ -1,5 +1,5 @@
 import { useContext }                         from 'react'
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom'
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthContext }                        from './context/AuthContext.jsx'
 import ProtectedRoute                         from './components/ProtectedRoute.jsx'
 import Navbar                                 from './components/Navbar.jsx'
@@ -22,6 +22,7 @@ import VerificationPanel from './pages/admin/VerificationPanel.jsx'
 import Requests        from './pages/admin/Requests.jsx'
 import QrTokens        from './pages/admin/QrTokens.jsx'
 import Faces           from './pages/admin/Faces.jsx'
+import Accounts        from './pages/admin/Accounts.jsx'
 import Notifications   from './pages/admin/Notifications.jsx'
 
 function App() {
@@ -79,6 +80,10 @@ function App() {
             <Route path="/admin/qr-tokens" element={
               <ProtectedRoute allowedRoles={['admin']}><QrTokens /></ProtectedRoute>
             } />
+            <Route path="/admin/accounts" element={
+              <ProtectedRoute allowedRoles={['admin']}><Accounts /></ProtectedRoute>
+            } />
+            <Route path="/admin/students" element={<Navigate to="/admin/accounts" replace />} />
             <Route path="/admin/faces" element={
               <ProtectedRoute allowedRoles={['admin']}><Faces /></ProtectedRoute>
             } />

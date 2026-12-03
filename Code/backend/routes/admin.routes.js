@@ -14,6 +14,8 @@ import {
   handleGetLabs, handleGetCourses,
   handleGetLabChecklist,
   handleGetFeedback,
+  handleGetStudents, handleCreateStudent, handleResetStudentPassword,
+  handleGetAccounts, handleCreateAccount, handleResetAccountPassword,
 } from '../controllers/AdminController.js';
 
 const router = express.Router();
@@ -21,6 +23,14 @@ const admin = requireRoles('admin');
 
 // Dashboard
 router.get('/dashboard', admin, handleDashboard);
+
+// Accounts: the admin creates one for a new student or teacher, who logs in straight away
+router.get('/accounts',                admin,           handleGetAccounts);
+router.post('/accounts',               admin,           handleCreateAccount);
+router.patch('/accounts/:id/password', admin,           handleResetAccountPassword);
+router.get('/students',                admin,           handleGetStudents);
+router.post('/students',               admin,           handleCreateStudent);
+router.patch('/students/:id/password', admin,           handleResetStudentPassword);
 
 // Class Management
 router.get('/teachers',          admin,           handleGetTeachers);

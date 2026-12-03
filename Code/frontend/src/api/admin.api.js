@@ -23,7 +23,17 @@ export const updateClassApi = (id, data) =>
 export const deleteClassApi = (id) =>
   client.delete(`/api/admin/classes/${id}`)
 
-// Teachers from the directory, for the class form
+// Student and teacher accounts (the admin creates them for newcomers); role: 'student' | 'teacher'
+export const getAccountsApi = (role) =>
+  client.get(`/api/admin/accounts?role=${encodeURIComponent(role)}`)
+
+export const createAccountApi = (data) =>
+  client.post('/api/admin/accounts', data)
+
+export const resetAccountPasswordApi = (id, password, role) =>
+  client.patch(`/api/admin/accounts/${encodeURIComponent(id)}/password`, { password, role })
+
+// Teachers (directory + admin-created), for the class form
 export const getTeachersApi = () =>
   client.get('/api/admin/teachers')
 

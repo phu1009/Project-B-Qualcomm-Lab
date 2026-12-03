@@ -13,8 +13,10 @@ import { AppError }                                      from '../utils/AppError
 import { pool }                                          from '../config/db.js';
 import { registerUnitQrToken, resolveReturn }            from '../services/ReservationService.js';
 import { getUserFace, deleteUserFaces }                  from '../services/faceStorage.js';
-import { getMockTeachers }                               from '../services/mockDirectory.js';
+import { getAllTeachers }                                from '../services/teachers.js';
 import { updateUnitAndNotify }                           from '../services/watchService.js';
+import { listStudentAccounts, createStudentAccount, resetStudentPassword,
+         listAccounts, createAccount, resetPassword }    from '../services/accountService.js';
 import fs                                                from 'fs';
 
 // ── Dashboard ─────────────────────────────────────────────────────────────────
@@ -52,17 +54,17 @@ export const handleGetClassStudents = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-// A class's teacher must be a teacher in the directory (picked from GET /teachers).
+// A class's teacher must be a known teacher (directory or admin-created; picked from GET /teachers).
 const checkTeacher = async (teacherId) => {
   if (teacherId === undefined || teacherId === null) return;
-  const teachers = await getMockTeachers();
+  const teachers = await getAllTeachers();
   if (!teachers.some((t) => t.id === teacherId))
     throw new AppError('teacher_id must be one of the teachers from GET /api/admin/teachers', 400);
 };
 
 export const handleGetTeachers = async (req, res, next) => {
   try {
-    return res.json({ data: await getMockTeachers() });
+    return res.json({ data: await getAllTeachers() });
   } catch (err) { next(err); }
 };
 
@@ -93,6 +95,50 @@ export const handleDeleteClass = async (req, res, next) => {
     const result = await deleteClass(parseInt(req.params.id));
     if (!result) throw new AppError('Class not found', 404);
     return res.json({ message: 'Class deleted' });
+  } catch (err) { next(err); }
+};
+
+// ── Student accounts ──────────────────────────────────────────────────────────
+export const handleGetStudents = async (req, res, next) => {
+  try {
+    return res.json({ data: await listStudentAccounts() });
+  } catch (err) { next(err); }
+};
+
+export const handleCreateStudent = async (req, res, next) => {
+  try {
+    const { id, password } = req.body ?? {};
+    const user = await createStudentAccount({ id, password });
+    return res.status(201).json({ message: `Account ${user.id} created`, data: user });
+  } catch (err) { next(err); }
+};
+
+export const handleResetStudentPassword = async (req, res, next) => {
+  try {
+    const user = await resetStudentPassword(req.params.id, req.body?.password);
+    return res.json({ message: `Password of ${user.id} updated`, data: user });
+  } catch (err) { next(err); }
+};
+
+// Accounts of either role (?role=student|teacher), for the Accounts page.
+export const handleGetAccounts = async (req, res, next) => {
+  try {
+    return res.json({ data: await listAccounts(String(req.query.role ?? '')) });
+  } catch (err) { next(err); }
+};
+
+export const handleCreateAccount = async (req, res, next) => {
+  try {
+    const { id, password, role } = req.body ?? {};
+    const user = await createAccount({ id, password, role });
+    return res.status(201).json({ message: `Account ${user.id} created`, data: user });
+  } catch (err) { next(err); }
+};
+
+export const handleResetAccountPassword = async (req, res, next) => {
+  try {
+    const user = await resetPassword(req.params.id, req.body?.password, String(req.body?.role ?? ''));
+    return res.json({ message: `Password of ${user.id} updated`, data: user });
   } catch (err) { next(err); }
 };
 

@@ -3,7 +3,7 @@ import { NavLink, useNavigate, useLocation }  from 'react-router-dom'
 import { AuthContext }                        from '../context/AuthContext.jsx'
 import { logoutApi }                          from '../api/auth.api.js'
 import { getUnreadCountApi }                  from '../api/admin.api.js'
-import { TbHistory, TbLogout, TbQrcode, TbLayoutDashboard, TbUsers, TbPackage, TbClipboardList, TbChecklist, TbMessageCircle, TbBell, TbFileCheck, TbFaceId, TbArrowBackUp } from 'react-icons/tb'
+import { TbHistory, TbLogout, TbQrcode, TbLayoutDashboard, TbUsers, TbPackage, TbClipboardList, TbChecklist, TbMessageCircle, TbBell, TbFileCheck, TbFaceId, TbArrowBackUp, TbUserPlus } from 'react-icons/tb'
 import BrandMark, { BrandName } from './BrandMark.jsx'
 import { PiHouseFill }                        from 'react-icons/pi'
 import { FiChevronRight, FiChevronLeft, FiUser } from 'react-icons/fi'
@@ -53,6 +53,7 @@ export default function Navbar() {
       ? [
           { to: '/admin/dashboard',    label: 'Dashboard',    icon: <TbLayoutDashboard size={20} />, end: false },
           { to: '/admin/classes',      label: 'Classes',      icon: <TbUsers size={20} />,           end: false },
+          { to: '/admin/accounts',     label: 'Accounts',     icon: <TbUserPlus size={20} />,        end: false },
           { to: '/admin/inventory',    label: 'Inventory',    icon: <TbPackage size={20} />,         end: false },
           { to: '/admin/reservations', label: 'Reservations', icon: <TbClipboardList size={20} />,  end: false },
           { to: '/admin/returns',      label: 'Returns',      icon: <TbArrowBackUp size={20} />,     end: false },

@@ -13,7 +13,7 @@
 import { pool } from '../config/db.js';
 import { AppError } from '../utils/AppError.js';
 import { labTimeZone } from './borrowRules.js';
-import { getMockTeachers } from './mockDirectory.js';
+import { getAllTeachers } from './teachers.js';
 import { adminIds, formatLabTime, notify } from './notifications.js';
 
 const MAX_WINDOW_DAYS = 14;
@@ -58,7 +58,7 @@ const parseWindow = (starts_at, ends_at) => {
 };
 
 // ── Free teachers ────────────────────────────────────────────────────────────
-// Directory teachers with no class slot overlapping [starts, ends) in lab time.
+// Teachers (directory + admin-created) with no class slot overlapping [starts, ends) in lab time.
 export const findFreeTeachers = async (db, starts, ends) => {
   const { rows } = await db.query(
     `WITH days AS (
@@ -75,7 +75,7 @@ export const findFreeTeachers = async (db, starts, ends) => {
     [starts, ends, labTimeZone()],
   );
   const busy = new Set(rows.map((row) => row.teacher_id));
-  const teachers = await getMockTeachers();
+  const teachers = await getAllTeachers();
   const { rows: accounts } = await db.query(
     'SELECT id FROM users WHERE id = ANY($1::varchar[])', [teachers.map((t) => t.id)],
   );
@@ -165,7 +165,7 @@ const planRequest = async (db, user, body, starts, ends) => {
     plan.steps.push({ role: 'teacher', approverId: cls.teacher_id });
   } else {
     const teacherId = String(body.chosen_teacher_id ?? '');
-    if (!(await getMockTeachers()).some((t) => t.id === teacherId))
+    if (!(await getAllTeachers()).some((t) => t.id === teacherId))
       throw new AppError('Pick the teacher supervising the activity', 400);
     plan.chosenTeacherId = teacherId;
     plan.fyi.push(teacherId);
@@ -401,7 +401,7 @@ export const requestOptions = async (user) => {
         WHERE EXISTS (SELECT 1 FROM timetable_user tu WHERE tu.timetable_id = t.id AND tu.user_id = $1)
         ORDER BY t.day_of_week, t.start_time`, [user.id]),
   ]);
-  return { labs: labs.rows, items: items.rows, classes: classes.rows, teachers: await getMockTeachers() };
+  return { labs: labs.rows, items: items.rows, classes: classes.rows, teachers: await getAllTeachers() };
 };
 
 export const attachmentForDownload = async (user, requestId) => {
