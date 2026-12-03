@@ -1,0 +1,53 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "backend",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "index.js"
+      ],
+      "cwd": "backend",
+      "port": 3000
+    },
+    {
+      "name": "app-web",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "expo",
+        "start",
+        "--web",
+        "--port",
+        "8081"
+      ],
+      "cwd": "my-app",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "http://localhost:3000"
+      },
+      "port": 8081
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "cwd": "frontend",
+      "port": 5173,
+      "url": "https://localhost:5173"
+    },
+    {
+      "name": "backend-web",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "index.js"
+      ],
+      "cwd": "backend",
+      "env": {
+        "SERVE_WEB": "true"
+      },
+      "port": 3000
+    }
+  ]
+}

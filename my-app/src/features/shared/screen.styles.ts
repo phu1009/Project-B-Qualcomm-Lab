@@ -1,0 +1,68 @@
+import { StyleSheet } from 'react-native';
+import { Spacing } from '@/constants/theme';
+import { Brand, Radius } from '@/constants/brand';
+
+// Shared layout for the list / form screens (requests, catalog, notifications,
+// check-in), in the design's colours: white page, black/red accents.
+export const screenStyles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: Brand.page },
+  content: {
+    gap: Spacing.three,
+    padding: Spacing.three,
+    paddingBottom: Spacing.five,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
+  },
+  title: { color: Brand.ink, fontSize: 28, fontWeight: '900', letterSpacing: -0.3 },
+  subtitle: { color: Brand.ink, fontSize: 18, fontWeight: '800' },
+  description: { color: Brand.muted },
+  card: {
+    gap: Spacing.two,
+    padding: Spacing.three,
+    borderRadius: Radius.lg,
+    borderWidth: 1.5,
+    borderColor: Brand.line,
+    backgroundColor: '#ffffff',
+  },
+  cardUnread: { borderColor: Brand.red, backgroundColor: '#FFF7F8' },
+  cardTitle: { color: Brand.ink, fontSize: 17, fontWeight: '800' },
+  detail: { color: '#3D3D45' },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' },
+  label: { color: Brand.ink, fontWeight: '800', fontSize: 13, letterSpacing: 0.2 },
+  input: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: Brand.line,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.three,
+    color: Brand.ink,
+    backgroundColor: Brand.field,
+  },
+  multiline: { minHeight: 96, paddingTop: Spacing.two, textAlignVertical: 'top' },
+  chip: {
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderRadius: Radius.pill,
+    borderWidth: 1.5,
+    borderColor: Brand.line,
+    backgroundColor: '#ffffff',
+  },
+  chipSelected: { backgroundColor: Brand.black, borderColor: Brand.black },
+  chipText: { color: Brand.ink, fontWeight: '600' },
+  chipTextSelected: { color: '#ffffff', fontWeight: '700' },
+  link: { color: Brand.red, fontWeight: '700', textDecorationLine: 'underline' },
+  status: { fontWeight: '800' },
+  approved: { color: Brand.greenDark },
+  denied: { color: Brand.redDark },
+  pending: { color: Brand.amber },
+  badge: {
+    minWidth: 22,
+    paddingHorizontal: 6,
+    borderRadius: 11,
+    backgroundColor: Brand.red,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: { color: '#ffffff', fontWeight: '700', fontSize: 12 },
+});
