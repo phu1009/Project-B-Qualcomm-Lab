@@ -23,17 +23,7 @@ export const updateClassApi = (id, data) =>
 export const deleteClassApi = (id) =>
   client.delete(`/api/admin/classes/${id}`)
 
-// Student and teacher accounts (the admin creates them for newcomers); role: 'student' | 'teacher'
-export const getAccountsApi = (role) =>
-  client.get(`/api/admin/accounts?role=${encodeURIComponent(role)}`)
-
-export const createAccountApi = (data) =>
-  client.post('/api/admin/accounts', data)
-
-export const resetAccountPasswordApi = (id, password, role) =>
-  client.patch(`/api/admin/accounts/${encodeURIComponent(id)}/password`, { password, role })
-
-// Teachers (directory + admin-created), for the class form
+// Teachers from the directory, for the class form
 export const getTeachersApi = () =>
   client.get('/api/admin/teachers')
 
@@ -131,7 +121,22 @@ export const requestAttachmentUrl = (id) => `${BASE}/api/requests/${id}/attachme
 
 // Registered faces
 export const getFacesApi = () => client.get('/api/admin/faces')
+// Accounts: directory people plus admin-made students and teachers
+export const getAccountsApi = () => client.get('/api/admin/accounts')
+export const createAccountApi = (data) => client.post('/api/admin/accounts', data)
+export const resetAccountPasswordApi = (id, password) =>
+  client.patch(`/api/admin/accounts/${encodeURIComponent(id)}/password`, { password })
+
+// Enrolment: the admin puts a student in one class session (or takes them out).
+export const getStudentClassesApi = (studentId) =>
+  client.get(`/api/admin/accounts/${encodeURIComponent(studentId)}/classes`)
+export const enrolStudentApi = (classId, userId) =>
+  client.post(`/api/admin/classes/${classId}/students`, { user_id: userId })
+export const unenrolStudentApi = (classId, userId) =>
+  client.delete(`/api/admin/classes/${classId}/students/${encodeURIComponent(userId)}`)
 export const clearFaceApi = (userId) => client.delete(`/api/admin/users/${encodeURIComponent(userId)}/face`)
+export const returnPhotoUrl = (id) => `${BASE}/api/admin/return-photos/${id}`
+export const checkoutPhotoUrl = (kind, scanId) => `${BASE}/api/admin/checkout-photos/${kind}/${scanId}`
 export const faceImageUrl = (userId) => `${BASE}/api/admin/users/${encodeURIComponent(userId)}/face`
 
 // Notifications (the admin's own)

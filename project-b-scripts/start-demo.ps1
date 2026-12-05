@@ -46,6 +46,8 @@ foreach ($part in @('backend', 'frontend', 'my-app')) { Sync-Deps (Join-Path $Re
 
 Write-Host '==> set-ip (IP LAN hien tai cho app va web)' -ForegroundColor Cyan
 Run-Here @('run', 'set-ip')
+Write-Host '==> migrate (cap nhat cau truc database neu co migration moi)' -ForegroundColor Cyan
+Run-Here @('run', 'migrate')
 if (-not $NoSeed) {
   Write-Host '==> seed:demo (lop demo cho teacher1 + user1-user4)' -ForegroundColor Cyan
   if ($StartsIn -gt 0) { Run-Here @('run', 'seed:demo', '--', '--starts-in', "$StartsIn") } else { Run-Here @('run', 'seed:demo') }

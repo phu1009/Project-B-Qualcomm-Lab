@@ -1,5 +1,5 @@
 import { useContext }                         from 'react'
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter as Router, Routes, Route } from 'react-router-dom'
 import { AuthContext }                        from './context/AuthContext.jsx'
 import ProtectedRoute                         from './components/ProtectedRoute.jsx'
 import Navbar                                 from './components/Navbar.jsx'
@@ -83,7 +83,6 @@ function App() {
             <Route path="/admin/accounts" element={
               <ProtectedRoute allowedRoles={['admin']}><Accounts /></ProtectedRoute>
             } />
-            <Route path="/admin/students" element={<Navigate to="/admin/accounts" replace />} />
             <Route path="/admin/faces" element={
               <ProtectedRoute allowedRoles={['admin']}><Faces /></ProtectedRoute>
             } />

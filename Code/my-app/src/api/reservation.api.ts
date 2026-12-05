@@ -76,22 +76,14 @@ export interface AvailableKit {
   slot_count: number;
 }
 
-export interface AvailableKits {
-  kits: AvailableKit[];
-  // false: students pick the kit from the list (no kit QR stickers yet)
-  kitQrRequired: boolean;
-}
-
-// What the scanner hands to the borrow / return screen. With no scan id on a return,
-// the server closes the loan flagged as scan_unavailable. qrText is absent for a kit
-// picked from the list and for kit returns (checked by contents only).
+// What the scanner hands to the borrow / return screen: a scan that passed. qrText is
+// absent for kits (they have no QR sticker: picked from the list, returned by contents).
 export interface ScanConfirmation {
   qrText?: string;
   unitId: number;
   isKit: boolean;
   kitScanId?: number;
   singleScanId?: number;
-  returnFlag: ReturnFlag | null;
 }
 
 export const RETURN_FLAG_LABELS: Record<ReturnFlag, string> = {
@@ -249,13 +241,10 @@ export async function resolveUnitApi(qrText: string): Promise<ResolvedUnit> {
   };
 }
 
-export async function getAvailableKitsApi(): Promise<AvailableKits> {
+export async function getAvailableKitsApi(): Promise<AvailableKit[]> {
   const response = await client.get('/api/reservations/kits');
-  if (!isRecord(response) || !Array.isArray(response.data) || typeof response.kit_qr_required !== 'boolean')
-    invalid('available kits response');
-  return {
-    kitQrRequired: response.kit_qr_required,
-    kits: response.data.map((value) => {
+  if (!isRecord(response) || !Array.isArray(response.data)) invalid('available kits response');
+  return response.data.map((value) => {
       if (
         !isRecord(value)
         || typeof value.status !== 'string'
@@ -271,8 +260,7 @@ export async function getAvailableKitsApi(): Promise<AvailableKits> {
         kit_type_name: value.kit_type_name,
         slot_count: positiveInt(value.slot_count, 'slot count'),
       };
-    }),
-  };
+    });
 }
 
 export interface FrameRequest {
@@ -324,19 +312,14 @@ const scanIds = (confirmation: ScanConfirmation) => ({
 export async function borrowItemApi(confirmation: ScanConfirmation): Promise<void> {
   await client.post('/api/reservations', {
     ...scanIds(confirmation),
-    // A kit picked from the list is identified by its unit id.
-    ...(confirmation.isKit && confirmation.qrText === undefined ? { kit_unit_id: confirmation.unitId } : {}),
+    // A kit is picked from the list and identified by its unit id.
+    ...(confirmation.isKit ? { kit_unit_id: confirmation.unitId } : {}),
   });
 }
 
 export async function returnItemApi(
   reservationId: number,
   confirmation: ScanConfirmation,
-): Promise<{ returnFlag: ReturnFlag | null }> {
-  const response = await client.patch(
-    `/api/reservations/${reservationId}/return`, scanIds(confirmation),
-  );
-  const value = data(response, 'return response');
-  if (!isRecord(value)) invalid('return response');
-  return { returnFlag: returnFlag(value.return_flag) };
+): Promise<void> {
+  await client.patch(`/api/reservations/${reservationId}/return`, scanIds(confirmation));
 }

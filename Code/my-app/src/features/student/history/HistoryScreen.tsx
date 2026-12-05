@@ -3,7 +3,6 @@ import { ActivityIndicator, Pressable, RefreshControl, Text, View } from 'react-
 import { router } from 'expo-router';
 import { getErrorMessage } from '@/api/client';
 import {
-  RETURN_FLAG_LABELS,
   returnItemApi,
   type HistoryScope,
   type Reservation,
@@ -41,13 +40,9 @@ export default function HistoryScreen() {
     setReturning(true);
     setReturnError(null);
     try {
-      const { returnFlag } = await returnItemApi(pendingReturn.id, confirmation);
+      await returnItemApi(pendingReturn.id, confirmation);
       setPendingReturn(null);
-      setReturnNotice(
-        returnFlag
-          ? `Returned. The lab admin will check it because ${RETURN_FLAG_LABELS[returnFlag]}.`
-          : 'Returned. The lab admin will check it shortly.',
-      );
+      setReturnNotice('Returned. The lab admin will check it shortly.');
       refetch();
       setShowFeedback(true);
     } catch (requestError) {

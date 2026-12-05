@@ -55,5 +55,16 @@ class FaceIndexTest(unittest.TestCase):
             FaceIndex().put("x", [0, 0])
 
 
+
+class DistanceTest(unittest.TestCase):
+    def test_one_to_one_distance(self):
+        from face_index import FaceIndex
+        index = FaceIndex()
+        index.put("a.jpg", [1.0, 0.0])
+        index.put("b.jpg", [0.0, 1.0])
+        self.assertAlmostEqual(index.distance("a.jpg", [2.0, 0.0]), 0.0)
+        self.assertAlmostEqual(index.distance("b.jpg", [1.0, 0.0]), 1.0)
+        self.assertIsNone(index.distance("missing.jpg", [1.0, 0.0]))
+
 if __name__ == "__main__":
     unittest.main()

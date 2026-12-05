@@ -101,17 +101,25 @@ export const syncRealDevices = async (db) => {
   const { rows: labs } = await db.query('SELECT id FROM labs ORDER BY id LIMIT 1');
   const labId = labs[0]?.id ?? null;
 
-  let { rows: kitTypes } = await db.query(
-    'SELECT id FROM kit_types WHERE name = $1', [KIT_TYPE.name]);
-  if (!kitTypes.length) {
-    ({ rows: kitTypes } = await db.query(
-      'INSERT INTO kit_types (name, slot_count) VALUES ($1, $2) RETURNING id',
-      [KIT_TYPE.name, KIT_TYPE.slot_count]));
-  }
-
   const names = await singleItemNames();
   for (const name of names) await ensureItem(db, name, null, labId);
-  await ensureItem(db, KIT_ITEM, kitTypes[0].id, labId);
+
+  // Reuse a kit item the database already has (any name); only create the
+  // 36-slot "Sensor Kit" when there is none, so a second kit never appears.
+  const { rows: kits } = await db.query(
+    'SELECT name, kit_type_id FROM items WHERE kit_type_id IS NOT NULL ORDER BY id LIMIT 1');
+  if (kits.length) {
+    await ensureItem(db, kits[0].name, kits[0].kit_type_id, labId);
+  } else {
+    let { rows: kitTypes } = await db.query(
+      'SELECT id FROM kit_types WHERE name = $1', [KIT_TYPE.name]);
+    if (!kitTypes.length) {
+      ({ rows: kitTypes } = await db.query(
+        'INSERT INTO kit_types (name, slot_count) VALUES ($1, $2) RETURNING id',
+        [KIT_TYPE.name, KIT_TYPE.slot_count]));
+    }
+    await ensureItem(db, KIT_ITEM, kitTypes[0].id, labId);
+  }
 
   return { removed, items: names.length + 1, labsRenamed };
 };

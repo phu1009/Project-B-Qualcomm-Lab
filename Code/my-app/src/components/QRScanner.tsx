@@ -28,7 +28,6 @@ import {
 import { router, useIsFocused } from 'expo-router';
 import { ApiError, getErrorMessage } from '@/api/client';
 import {
-  RETURN_FLAG_LABELS,
   getAvailableKitsApi,
   resolveUnitApi,
   verifyKitFrameApi,
@@ -167,11 +166,6 @@ async function removeTemporaryCapture(picture: CameraCapturedPicture) {
   if (file.exists) file.delete();
 }
 
-// 502/503 from the backend mean the scan model is down or failing, not the item.
-function isModelUnavailable(error: unknown): boolean {
-  return error instanceof ApiError && (error.status === 502 || error.status === 503);
-}
-
 function frameMessage(frame: FrameResult, purpose: ScanPurpose): string {
   if (frame.kind === 'kit') {
     const r = frame.result;
@@ -208,13 +202,11 @@ export function QRScanner({
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
-  const [modelUnavailable, setModelUnavailable] = useState(false);
   // Outside class without an approved request: offer the request form for this item.
   const [requestItemId, setRequestItemId] = useState<number | null>(null);
   const initialTarget = purpose === 'return' ? kitReturnTarget(reservation) : null;
   const [mode, setMode] = useState<ScanMode>(initialTarget ? 'kit' : 'single');
   const [kits, setKits] = useState<AvailableKit[]>([]);
-  const [kitQrRequired, setKitQrRequired] = useState(false);
   const [kitsLoading, setKitsLoading] = useState(false);
   const [kitsError, setKitsError] = useState<string | null>(null);
   const [target, setTarget] = useState<ScanTarget | null>(initialTarget);
@@ -295,9 +287,7 @@ export function QRScanner({
     setKitsLoading(true);
     setKitsError(null);
     try {
-      const result = await getAvailableKitsApi();
-      setKits(result.kits);
-      setKitQrRequired(result.kitQrRequired);
+      setKits(await getAvailableKitsApi());
     } catch (loadError) {
       setKitsError(getErrorMessage(loadError, 'Could not load available kits.'));
     } finally {
@@ -305,8 +295,8 @@ export function QRScanner({
     }
   }, []);
 
-  // Kit checkout without stickers: the student picks the box from the list.
-  const kitPickerVisible = purpose === 'checkout' && mode === 'kit' && !kitQrRequired && target === null;
+  // Kits have no QR sticker: for checkout the student picks the box from the list.
+  const kitPickerVisible = purpose === 'checkout' && mode === 'kit' && target === null;
 
   const selectKit = (kit: AvailableKit) => {
     const next: ScanTarget = {
@@ -335,11 +325,8 @@ export function QRScanner({
       if (purpose === 'return' && reservation && unit.item_unit_id !== reservation.itemUnitId) {
         throw new Error('This QR code belongs to a different item than the one you are returning.');
       }
-      if (purpose === 'checkout' && mode === 'single' && unit.is_kit) {
-        throw new Error('This QR code is on a kit. Switch to Kit mode.');
-      }
-      if (purpose === 'checkout' && mode === 'kit' && !unit.is_kit) {
-        throw new Error('This QR code is on a single item. Switch to Single item mode.');
+      if (unit.is_kit) {
+        throw new Error('Kits are not scanned by QR code. Switch to Kit mode and pick it from the list.');
       }
       if (purpose === 'checkout' && !BORROWABLE.includes(unit.status)) {
         throw new Error(`${unit.item_name} is not available to borrow right now.`);
@@ -357,7 +344,7 @@ export function QRScanner({
     } finally {
       resolvingRef.current = false;
     }
-  }, [mode, purpose, reservation]);
+  }, [purpose, reservation]);
 
   const handleBarcodeScanned = useCallback(({ data }: BarcodeScanningResult) => {
     const token = parseQrToken(data);
@@ -420,7 +407,7 @@ export function QRScanner({
         timedOut = true;
         controller?.abort();
       }, official ? OFFICIAL_TIMEOUT_MS : PREVIEW_TIMEOUT_MS);
-      const pickedKit = purpose === 'checkout' && target.is_kit && target.qrText === undefined;
+      const pickedKit = purpose === 'checkout' && target.is_kit;
       const request = {
         qrText: target.qrText,
         kitUnitId: pickedKit ? target.item_unit_id : undefined,
@@ -446,8 +433,8 @@ export function QRScanner({
     const finishOfficial = (frame: FrameResult) => {
       setPhase('complete');
       const scanId = scanIdOf(frame);
-      const usable = purpose === 'return' ? scanId !== null : frame.result.confirmable && scanId !== null;
-      if (!usable) {
+      // Borrowing and returning both need a scan that passed.
+      if (!frame.result.confirmable || scanId === null) {
         setScanError(frameMessage(frame, purpose));
         return;
       }
@@ -455,8 +442,7 @@ export function QRScanner({
         qrText: target.qrText,
         unitId: target.item_unit_id,
         isKit: target.is_kit,
-        ...(frame.kind === 'kit' ? { kitScanId: scanId ?? undefined } : { singleScanId: scanId ?? undefined }),
-        returnFlag: frame.result.return_flag,
+        ...(frame.kind === 'kit' ? { kitScanId: scanId } : { singleScanId: scanId }),
       });
     };
 
@@ -470,7 +456,6 @@ export function QRScanner({
           if (cancelled || halted.current) return;
           setLatest(frame);
           setScanError(null);
-          setModelUnavailable(false);
           if (official) {
             finishOfficial(frame);
             return;
@@ -498,7 +483,6 @@ export function QRScanner({
           }
           consecutive = 0;
           setConsecutiveSuccesses(0);
-          setModelUnavailable(isModelUnavailable(requestError));
           setScanError(getErrorMessage(requestError, 'Could not check this frame.'));
           if (official) {
             setPhase('complete');
@@ -518,18 +502,6 @@ export function QRScanner({
     appActive, busy, cameraError, cameraReady, fullResolutionSize, isFocused,
     phase, pictureSize, purpose, reservation?.id, target,
   ]);
-
-  // After a flagged/failed return scan, or when the model is down, the student can
-  // still hand the item back; the server records it as flagged for the admin.
-  const returnWithoutScan = () => {
-    if (!target) return;
-    onConfirm({
-      qrText: target.qrText,
-      unitId: target.item_unit_id,
-      isKit: target.is_kit,
-      returnFlag: 'scan_unavailable',
-    });
-  };
 
   // Halts the loop and waits (bounded) for a photo the camera is still taking, so the
   // native camera is never torn down mid-capture.
@@ -564,7 +536,6 @@ export function QRScanner({
     setLatest(null);
     setConsecutiveSuccesses(0);
     setScanError(null);
-    setModelUnavailable(false);
     setRequestItemId(null);
     setCameraError(null);
     setCameraReady(false);
@@ -602,7 +573,7 @@ export function QRScanner({
     permission?.granted !== true || permissionError !== null || cameraError !== null;
 
   const guideText = !target
-    ? mode === 'kit' ? 'Center the QR code on the kit box' : 'Center the QR code sticker'
+    ? 'Center the QR code sticker'
     : target.is_kit
       ? 'Frame the whole open kit'
       : 'Keep the item and its QR code in frame';
@@ -616,7 +587,6 @@ export function QRScanner({
   const detected = latest?.kind === 'single' && latest.result.detected_item_class ? (
     <Text style={[styles.countText, dark && styles.titleDark]}>Detected: {latest.result.detected_item_class}</Text>
   ) : null;
-  const canReturnWithoutScan = purpose === 'return' && target !== null && modelUnavailable;
 
   return (
     <View style={[styles.container, dark && styles.containerDark]}>
@@ -630,9 +600,7 @@ export function QRScanner({
             : 'Hold the item with its QR sticker visible until it is confirmed.'
           : kitPickerVisible
             ? 'Choose the kit box you are holding. Check that its unit number matches.'
-            : mode === 'kit'
-              ? 'Point the camera at the QR code on the kit box.'
-              : 'Point the camera at the QR sticker on the item.'}
+            : 'Point the camera at the QR sticker on the item.'}
       </Text>
 
       {purpose === 'checkout' ? (
@@ -768,23 +736,6 @@ export function QRScanner({
             Clear frames: {consecutiveSuccesses} of {SUCCESS_FRAMES_REQUIRED}
           </Text>
           {scanError ? <InlineNotice message={scanError} tone="error" /> : null}
-          {purpose === 'return' && phase === 'polling' && latest && !latest.result.confirmable ? (
-            // A return must never get stuck: save this result and continue as flagged.
-            <AppButton
-              label="Finish scan anyway"
-              onPress={() => setPhase('official')}
-              disabled={busy}
-              variant={secondary}
-            />
-          ) : null}
-          {canReturnWithoutScan ? (
-            <AppButton
-              label="Return without scan (flagged)"
-              onPress={returnWithoutScan}
-              disabled={busy}
-              variant={secondary}
-            />
-          ) : null}
           <AppButton label="Cancel" onPress={() => void resetScanner()} disabled={busy} variant={secondary} />
         </View>
       ) : null}
@@ -792,17 +743,10 @@ export function QRScanner({
       {phase === 'complete' ? (
         <View style={styles.panel}>
           {confirmation ? (
-            confirmation.returnFlag ? (
-              <InlineNotice
-                message={`This return will be flagged for the lab admin: ${RETURN_FLAG_LABELS[confirmation.returnFlag]}. Scan again, or return it anyway.`}
-                tone="error"
-              />
-            ) : (
-              <InlineNotice
-                message={purpose === 'return' ? 'Scan confirmed. You can return it now.' : 'Scan confirmed. You can borrow it now.'}
-                tone="success"
-              />
-            )
+            <InlineNotice
+              message={purpose === 'return' ? 'Scan confirmed. You can return it now.' : 'Scan confirmed. You can borrow it now.'}
+              tone="success"
+            />
           ) : (
             <InlineNotice message={scanError || 'The scan did not pass. Scan again.'} tone="error" />
           )}
@@ -811,7 +755,7 @@ export function QRScanner({
           {error ? <InlineNotice message={error} tone="error" /> : null}
           {confirmation ? (
             <AppButton
-              label={confirmation.returnFlag ? `${actionLabel} anyway` : actionLabel}
+              label={actionLabel}
               onPress={() => onConfirm(confirmation)}
               busy={busy}
               disabled={busy}
@@ -821,14 +765,6 @@ export function QRScanner({
             <AppButton
               label="Request permission"
               onPress={() => router.push({ pathname: './request-new', params: { item: String(requestItemId) } })}
-            />
-          ) : null}
-          {canReturnWithoutScan && !confirmation ? (
-            <AppButton
-              label="Return without scan (flagged)"
-              onPress={returnWithoutScan}
-              disabled={busy}
-              variant={secondary}
             />
           ) : null}
           <AppButton label="Scan again" onPress={() => void resetScanner()} disabled={busy} variant={secondary} />

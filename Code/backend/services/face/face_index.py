@@ -65,6 +65,14 @@ class FaceIndex:
         ranked.sort(key=lambda pair: pair[1])
         return ranked
 
+    def distance(self, name: str, embedding) -> Optional[float]:
+        """Cosine distance to one registered face (1:1), or None if it is not indexed."""
+        with self._lock:
+            vector = self._vectors.get(name)
+        if vector is None:
+            return None
+        return float(1.0 - np.dot(normalise(embedding), vector))
+
     def identify(self, embedding, threshold: float, margin: float) -> dict[str, Any]:
         return decide(self.rank(embedding), threshold, margin)
 

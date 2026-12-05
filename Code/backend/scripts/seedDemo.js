@@ -7,7 +7,8 @@
 // Syncs the mock directory's classes, then creates or moves the 'demo-now' slot:
 // course "Embedded Systems", taught by teacher1, students user1-user4. user5 stays
 // without classes (register their face at the kiosk). Every item is linked to the
-// demo course so anything can be borrowed during the slot. Safe to run repeatedly.
+// demo course so anything can be borrowed during the slot. Everyone is checked out
+// of the demo class, so check-in can be shown again. Safe to run repeatedly.
 import 'dotenv/config';
 import { pool } from '../config/db.js';
 import { syncMockClasses, upsertClassSlot } from '../services/classSync.js';
@@ -76,6 +77,9 @@ export const seedDemo = async ({ startsIn = 0, minutes = 90 } = {}) => {
       teacher_id: DEMO_TEACHER,
       student_ids: DEMO_STUDENTS,
     });
+    // Check-in can be demonstrated again: nobody is checked in to the demo class.
+    const { rowCount: checkedOut } = await client.query(
+      'DELETE FROM attendance WHERE timetable_id = $1', [timetableId]);
     const { rowCount: linked } = await client.query(
       `INSERT INTO course_item (course_id, item_id)
        SELECT $1, i.id FROM items i
@@ -83,7 +87,7 @@ export const seedDemo = async ({ startsIn = 0, minutes = 90 } = {}) => {
       [courseId],
     );
     await client.query('COMMIT');
-    return { synced, devices, passwords, timetableId, linked, timeZone, ...times };
+    return { synced, devices, passwords, timetableId, linked, checkedOut, timeZone, ...times };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -106,6 +110,7 @@ const main = async () => {
     + `${result.start_time}-${result.end_time} ${result.timeZone}, ${DEMO_COURSE}, `
     + `teacher ${DEMO_TEACHER}, students ${DEMO_STUDENTS.join(', ')}.`);
   console.log(`Linked ${result.linked} more item(s) to ${DEMO_COURSE}.`);
+  console.log(`Checked ${result.checkedOut} check-in(s) out of the demo class.`);
   console.log('user5 has no classes: register their face on the /face page.');
   console.log(`Demo accounts: password = ID (user1/user1, teacher1/teacher1); ${result.passwords} reset now.`);
   console.log('Accounts not created yet are created on first login with the password typed then.');

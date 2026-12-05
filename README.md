@@ -4,11 +4,13 @@ Capstone Project B (COS40006): a borrow–return system for the Qualcomm Lab's e
 (Arduino boards and a 36-slot sensor kit) at Swinburne Vietnam.
 
 - **Student app** (Expo / React Native, runs in Expo Go): see the timetable, borrow a board by
-  scanning its QR sticker, return it with an AI check of the board or kit, track borrowing
-  history, send requests, and check in to class.
+  scanning its QR sticker (a kit is picked from a list), return it with an AI check of the board
+  or kit, track borrowing history, send requests, and check in to class by scanning the kiosk's code.
 - **Admin web** (React + Vite): dashboard, classes, student and teacher accounts, inventory,
   reservations, returns, requests, QR sticker registration with the webcam, faces,
-  notifications, checklist and feedback. It also hosts the attendance **kiosk** and the **face registration** page.
+  notifications, checklist and feedback. *Returns* shows the photo taken at borrow next to the one
+  taken at return. It also hosts the attendance **kiosk** (face check with a random head-turn
+  challenge and anti-spoofing) and the **face registration** page.
 - **Backend** (Node.js / Express + PostgreSQL), with a **Python FastAPI service** for face
   recognition and RF-DETR detection of boards and sensor-kit slots.
 
@@ -16,7 +18,7 @@ Capstone Project B (COS40006): a borrow–return system for the Qualcomm Lab's e
 
 ## Screenshots
 
-| Login | Accounts (new student / teacher) |
+| Login | Accounts (new account, sessions picked by day and time) |
 |---|---|
 | ![Login](docs/screenshots/login.png) | ![Accounts](docs/screenshots/accounts.png) |
 
@@ -103,7 +105,7 @@ cd project-b-scripts
 powershell -ExecutionPolicy Bypass -File .\start-demo.ps1
 ```
 
-It updates the IP, creates a demo class that starts now (teacher1 with user1–user4), and opens
+It updates the IP, applies new database migrations, creates a demo class that starts now (teacher1 with user1–user4), and opens
 four windows in order: **Python service :8000**, **backend :3000**, **admin web :5173** and
 **Expo**. Options: `-StartsIn 60` makes the demo class start in 60 minutes; `-NoSeed` keeps the
 existing data.
@@ -126,21 +128,27 @@ because the kiosk and face pages need HTTPS for the camera.
 | Students | `user1` – `user5` (`user5` has no class, to show the request flow) | same as the ID |
 | Teachers | `teacher1` – `teacher3` | same as the ID |
 
-**New students or teachers:** admin web → *Accounts* → *Students* or *Teachers* tab → type the ID and
-a password (or *Generate*) → *Create account*, then give them the ID and password: they log in to
-the app straight away. A new teacher has every teacher function: pick them as the teacher of a class
-on the *Classes* page; students can choose them as approver or supervising teacher in requests.
-*Reset password* is on each row.
+**New students or teachers:** admin web → *Accounts* → *New account*: the ID, the role and a password
+(or leave it empty: the first login sets it). For a student, tick the class sessions: each shows its
+day, time, teacher and class id, so the right session of a course is picked, and a session at the same
+time as one already ticked is greyed out. They log in to the app straight away. Later, *Classes* on a
+student's row adds or removes sessions, and *Reset password* gives a new password. A new teacher has
+every teacher function: pick them as the teacher of a class on the *Classes* page; students can choose
+them as approver or supervising teacher in requests.
 
 ### Demo flow
 
 0. **Accounts** — admin web → *Accounts*: create a student (e.g. `SWH00123`) and log in with it on the app.
 1. **Register stickers** — admin web → *QR stickers* → *Scan*, hold each board's sticker to the webcam.
 2. **Borrow** — log in to the app as user1 and scan a board's QR sticker; the borrow is recorded.
-3. **Return** — app → *History* → *Return*: the camera checks the board (or the 36 kit slots) with RF-DETR.
-4. **Check in** — register a face on `/face/register`, look at `/kiosk`, then scan the one-time QR
-   (valid 60 s) in the app's *Check in to class*.
-5. **Admin** — follow everything on the dashboard, reservations, returns and notifications.
+3. **Return** — app → *History* → *Return*: the camera checks the board (or the 36 kit slots) with
+   RF-DETR. A return needs a scan that passes, like a borrow.
+4. **Check in** — register a face on `/face/register` (type the ID, glasses off, follow the arrows).
+   Open `/kiosk`: it shows a QR code that changes every few seconds. In the app, *Check in to class* →
+   *Scan kiosk code* → scan it; then look at the kiosk and follow the arrows (straight, left, right in
+   a random order). MiniFASNet checks the face is real, and it must match the account 1:1.
+5. **Admin** — follow everything on the dashboard, reservations and notifications; on *Returns*, click
+   a photo to see the borrow and return photos side by side, then mark the return *Fine* or *Issue*.
 
 ## Troubleshooting
 
@@ -149,6 +157,8 @@ on the *Classes* page; students can choose them as approver or supervising teach
 | App says it cannot reach the server | PC and phone on the same Wi-Fi; firewall rule above; rerun `start-demo.ps1` after any network change (it rewrites the IP and clears Metro's cache). |
 | Kiosk: "No class check-in is open for you" | The student has no class right now. Rerun `start-demo.ps1` to create a fresh demo class. |
 | Face registration: "already registered" | Use another student, or delete the face in admin web → *Faces*. |
+| Kiosk refuses a real face ("We couldn't see that turn", or a spoof verdict) | Face the camera in good light, glasses off, turn clearly and hold until it takes the frame, then try again. Only to rescue a demo: `FACE_ANTI_SPOOFING=false` in `Code\backend\.env`, then rerun `start-demo.ps1`. |
+| Python window warns that `anti-spoof-mn3` is missing | Optional second model, logged only; MiniFASNet (downloaded on the first start, needs Internet) decides. To add it, see `Code/README.md`. |
 | `ERR_CERT` / camera blocked on a tablet | Open `https://<PC IP>:5173` and accept the certificate, or install the mkcert root CA on the tablet. |
 | Python window: a DLL "blocked by Application Control policy" | A Windows policy (Smart App Control or a managed-device policy) is blocking a Python package. Run the demo on a PC without that policy. |
 | `weights\*.pt` are tiny text files | `git lfs pull` |

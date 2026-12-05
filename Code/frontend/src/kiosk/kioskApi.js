@@ -41,9 +41,21 @@ export const kioskFetch = async (method, path, body, key = getKioskKey()) => {
 }
 
 export const pingKiosk = (key) => kioskFetch('GET', '/api/kiosk/ping', null, key)
-export const identifyFace = (imageB64) => kioskFetch('POST', '/api/kiosk/identify', { image_b64: imageB64 })
+// Liveness challenge: { challenge_id, poses, expires_in } (see faceChallenge.jsx)
+export const getChallenge = () => kioskFetch('POST', '/api/kiosk/challenge')
+// Attendance. The screen polls for its code (shown as a QR for the app to scan) and
+// gets the claim once someone has scanned it: { display_id, code, expires_at, claim }.
+export const pollDisplay = (displayId) =>
+  kioskFetch('POST', '/api/kiosk/display', displayId ? { display_id: displayId } : {})
+// No phone: { user_id } typed at the kiosk. Either way the face is then checked
+// against that one account.
+export const claimCheckIn = (who) => kioskFetch('POST', '/api/kiosk/claim', who)
+export const cancelCheckIn = (claimId) => kioskFetch('POST', '/api/kiosk/cancel', { claim_id: claimId })
+export const verifyCheckIn = (claimId, challengeId, frames) =>
+  kioskFetch('POST', '/api/kiosk/verify', { claim_id: claimId, challenge_id: challengeId, frames })
 export const checkRegistrant = (id) =>
   kioskFetch('POST', '/api/auth/face/check-student', { id, mode: 'face-registration' })
-export const uploadFaceCapture = (dataUrl) => kioskFetch('POST', '/api/auth/face/capture', { dataUrl })
+export const uploadFaceCapture = (challengeId, frames) =>
+  kioskFetch('POST', '/api/auth/face/capture', { challenge_id: challengeId, frames })
 export const registerFace = (userId, faceToken) =>
   kioskFetch('POST', '/api/auth/face/verify', { user_id: userId, faceToken, mode: 'face-registration' })

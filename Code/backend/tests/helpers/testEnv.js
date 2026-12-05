@@ -11,28 +11,13 @@ import os   from 'node:os';
 import path from 'node:path';
 import bcrypt from 'bcrypt';
 import pg   from 'pg';
+import { pgBin, pgEnv as pgEnvFor } from '../../scripts/pgTools.js';
 
 const SOURCE_DB = process.env.TEST_SOURCE_DB_NAME || process.env.DB_NAME;
 export const TEST_DB = process.env.TEST_DB_NAME || 'project_a_test';
 if (TEST_DB === SOURCE_DB) throw new Error('TEST_DB_NAME must differ from the dev database');
 
-const pgBin = (tool) => {
-  const dirs = [process.env.PG_BIN, 'C:/Program Files/PostgreSQL/18/bin', 'C:/Program Files/PostgreSQL/17/bin']
-    .filter(Boolean);
-  for (const dir of dirs) {
-    const file = path.join(dir, process.platform === 'win32' ? `${tool}.exe` : tool);
-    if (fs.existsSync(file)) return file;
-  }
-  return tool;
-};
-
-const pgEnv = {
-  ...process.env,
-  PGUSER: process.env.DB_USER,
-  PGPASSWORD: process.env.DB_PASSWORD,
-  PGHOST: process.env.DB_HOST,
-  PGPORT: String(process.env.DB_PORT || 5432),
-};
+const pgEnv = pgEnvFor();
 
 const adminClient = (database) => new pg.Client({
   user: process.env.DB_USER, host: process.env.DB_HOST, password: process.env.DB_PASSWORD,
@@ -103,6 +88,22 @@ export const JPEG_B64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0
 
 // Mirrors scan_service.py. `weak` = boxes below the threshold; a low `confidence`
 // alone means every box is weak.
+// A preview return frame for a single item (saves a photo; the model's answer does
+// not matter for that).
+export const returnPhoto = (app, cookie, reservationId, qrText) =>
+  app.request('POST', '/api/reservations/scan-frame/single',
+    { purpose: 'return', reservation_id: reservationId, qr_text: qrText, image_b64: JPEG_B64 }, cookie);
+
+// A passing official return scan of a single item; returns its single_scan_id.
+export const returnScan = async (app, model, cookie, reservationId, qrText, itemClass = 'Arduino-UNO-R3') => {
+  model.single = () => singleResult(det('QR-code'), det(itemClass));
+  const res = await app.request('POST', '/api/reservations/scan-frame/single', {
+    purpose: 'return', reservation_id: reservationId, qr_text: qrText, image_b64: JPEG_B64, persist_scan: true,
+  }, cookie);
+  if (!res.body?.data?.single_scan_id) throw new Error(`return scan failed: ${JSON.stringify(res.body)}`);
+  return res.body.data.single_scan_id;
+};
+
 export const kitResult = (counts, {
   confidence = 0.95, threshold = 0.8, slots = 6, maxWeak = 2, weak,
 } = {}) => {
@@ -144,18 +145,24 @@ export const startFakeModel = async () => {
     kit: () => kitResult({ sensor: 6 }),
     single: () => singleResult(),
     faceCheck: () => faceCheckResult(),
-    faceVerify: () => ({ verified: true, distance: 0.21, threshold: 0.5 }),
-    faceIdentify: () => ({ match: null, distance: 0.9, second_distance: null, threshold: 0.5, margin: 0.08, reason: 'no_match' }),
+    // 1:1 check against body.reference_file (kiosk check-in)
+    faceVerify: () => ({ match: true, distance: 0.2, threshold: 0.5 }),
     faceIndexAdd: () => ({ indexed: 1 }),
     faceIndexRemove: () => ({ removed: true, indexed: 0 }),
+    // /face/liveness: fails like faceCheck (on the first frame), then, when a
+    // reference_file is sent, compares with faceVerify; a test can replace it outright.
+    faceLiveness: (body) => {
+      const check = state.faceCheck();
+      if (!check.ok) return { status: 422, body: { detail: { reason: check.reason, message: check.message, step: 0 } } };
+      const verify = body.reference_file ? state.faceVerify(body) : null;
+      return { ok: true, main_index: body.poses.indexOf('straight'), yaws: body.poses.map(() => 0), verify };
+    },
     delayMs: 0,
   };
   const routes = {
     '/scan-frames/kit': () => state.kit,
     '/scan-frames/single': () => state.single,
-    '/face/check': () => state.faceCheck,
-    '/face/verify': () => state.faceVerify,
-    '/face/identify': () => state.faceIdentify,
+    '/face/liveness': () => state.faceLiveness,
     '/face/index/add': () => state.faceIndexAdd,
     '/face/index/remove': () => state.faceIndexRemove,
   };
@@ -195,11 +202,14 @@ export const startApp = async (modelUrl) => {
   // Face images go to a throwaway folder, never the dev storage.
   process.env.FACE_STORAGE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'project-a-faces-'));
   process.env.REQUEST_FILES_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'project-a-requests-'));
+  process.env.RETURN_PHOTO_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'project-a-return-photos-'));
+  process.env.CHECKOUT_PHOTO_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'project-a-checkout-photos-'));
   process.env.SCAN_PREVIEW_TIMEOUT_MS = '300';
   process.env.SCAN_OFFICIAL_TIMEOUT_MS = '2000';
   process.env.SINGLE_SCAN_CONFIDENCE_THRESHOLD = '0.8';
   process.env.API_RATE_LIMIT_MAX = '100000';
   process.env.SCAN_FRAME_RATE_LIMIT_MAX = '100000';
+  process.env.KIOSK_RATE_LIMIT_MAX = '100000';
   const { default: app } = await import('../../app.js');
   const { pool } = await import('../../config/db.js');
   const server = http.createServer(app);

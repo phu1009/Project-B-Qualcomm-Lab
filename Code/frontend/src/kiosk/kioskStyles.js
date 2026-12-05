@@ -33,4 +33,12 @@ export const kioskStyles = {
     background: 'rgba(15, 23, 42, 0.75)', fontSize: 22, fontWeight: 600,
   },
   qrBox: { background: '#ffffff', padding: 20, borderRadius: 16, justifySelf: 'center' },
+  // Liveness prompt over the video: a large arrow and the instruction.
+  prompt: {
+    position: 'absolute', inset: 0, display: 'grid', placeContent: 'center', gap: 8,
+    background: 'rgba(15, 23, 42, 0.35)', pointerEvents: 'none',
+  },
+  promptArrow: { fontSize: 120, lineHeight: 1, fontWeight: 700, textShadow: '0 2px 12px #000' },
+  promptText: { fontSize: 30, fontWeight: 700, textShadow: '0 2px 8px #000' },
+  promptStep: { fontSize: 18, color: '#cbd5e1' },
 }

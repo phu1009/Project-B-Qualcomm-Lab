@@ -1,11 +1,12 @@
 import bcrypt from 'bcrypt';
-import fs from 'fs';
 import crypto from 'crypto';
 import { pool } from '../config/db.js';
 import { getUserByUserId, createUser } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
 import { getMockUser } from './mockDirectory.js';
-import { postFace, requireGoodFace } from './faceClient.js';
+import { findPerson } from './people.js';
+import { postFace } from './faceClient.js';
+import { readFrames, takeChallenge } from './faceChallenge.js';
 import { saveTempCapture, discardTempCapture, hasUserFace, storeUserFace } from './faceStorage.js';
 
 const SALT_ROUNDS = 10;
@@ -37,20 +38,9 @@ export const loginUserService = async (id, password) => {
 };
 
 // ── Face registration (kiosk tablet, X-Kiosk-Key) ────────────────────────────
-// Anyone who can borrow (a directory student or teacher) can be registered.
+// Anyone who can borrow (a directory or admin-made student or teacher) can be registered.
 // An existing face is never replaced here: the lab admin clears it first.
 const faceImages = new Map();
-const MAX_FACE_IMAGE_BYTES = 8 * 1024 * 1024;
-
-const saveImage = async (dataUrl) => {
-  const match = typeof dataUrl === 'string'
-    && /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl);
-  if (!match) throw new AppError('Face capture must be a JPEG, PNG or WebP image', 400);
-  const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
-  if (buffer.length === 0) throw new AppError('Face capture is empty', 400);
-  if (buffer.length > MAX_FACE_IMAGE_BYTES) throw new AppError('Face capture is too large', 413);
-  return saveTempCapture(buffer);
-};
 
 // Remove expired temp files; always clean up map entry even if file is already gone
 const cleanup = async () => {
@@ -70,18 +60,22 @@ const ALREADY_REGISTERED =
 export const checkStudentForFaceScan = async (id, mode) => {
   if (mode !== 'face-registration')
     throw new AppError('Attendance check-in now uses the attendance kiosk', 400);
-  const cleanId = String(id).trim();
-  // Directory people, plus accounts the lab admin created on the Students page.
-  const known = (await getMockUser(cleanId)) ?? (await getUserByUserId(cleanId));
+  const known = await findPerson(String(id).trim());
   if (!known || !BORROWER_ROLES.has(known.role))
     throw new AppError('No student or teacher with that id', 404);
   if (await hasUserFace(known.id)) throw new AppError(ALREADY_REGISTERED, 409);
   return { id: known.id, role: known.role };
 };
 
-export const captureFace = async (dataUrl) => {
+// One frame per pose of a liveness challenge (faceChallenge.js). The face service
+// checks them all (real, right poses, one person); only the straight frame is kept,
+// for 2 minutes, until the id is confirmed (consumeTokenForFaceRegistration).
+export const captureFace = async ({ challenge_id, frames } = {}) => {
   await cleanup();
-  const imagePath = await saveImage(dataUrl);
+  const poses = takeChallenge(challenge_id);
+  const images = readFrames(frames, poses);
+  const { main_index: main } = await postFace('/face/liveness', { poses, frames: images, identify: false });
+  const imagePath = await saveTempCapture(Buffer.from(images[main], 'base64'));
   const token = crypto.randomUUID();
   faceImages.set(token, { imagePath, expiresAt: Date.now() + 2 * 60 * 1000 });
   return token;
@@ -113,15 +107,6 @@ export const consumeTokenForFaceRegistration = async (id, token) => {
     await discard();
     throw error;
   });
-
-  // Exactly one real face of a usable size, or the capture is discarded.
-  try {
-    const imageB64 = (await fs.promises.readFile(entry.imagePath)).toString('base64');
-    await requireGoodFace(imageB64);
-  } catch (error) {
-    if (error.statusCode === 422) await discard();
-    throw error;
-  }
 
   await ensureAccount(person);
   // Stored under a server-generated name and recorded in user_faces.

@@ -126,7 +126,15 @@ export const getPendingReturns = async ({ limit, offset }) => {
               kr.empty_count AS return_empty, kr.sensor_count AS return_sensor,
               kr.two_sensor_count AS return_two_sensor, kr.status AS return_kit_status,
               so.detected_item_class AS checkout_detected, sr.detected_item_class AS return_detected,
-              sr.status AS return_single_status
+              sr.status AS return_single_status,
+              COALESCE((SELECT json_agg(json_build_object('id', p.id, 'kind', p.kind, 'taken_at', p.taken_at)
+                                        ORDER BY (p.kind = 'official') DESC, p.taken_at DESC)
+                          FROM return_photos p WHERE p.reservation_id = v.id), '[]') AS return_photos,
+              CASE WHEN so.photo_file IS NOT NULL
+                     THEN json_build_object('kind', 'single', 'scan_id', so.id, 'taken_at', so.captured_at)
+                   WHEN ko.photo_file IS NOT NULL
+                     THEN json_build_object('kind', 'kit', 'scan_id', ko.id, 'taken_at', ko.captured_at)
+              END AS checkout_photo
          FROM v_reservations v
          LEFT JOIN kit_scans ko ON ko.reservation_id = v.id AND ko.purpose = 'checkout'
          LEFT JOIN kit_scans kr ON kr.reservation_id = v.id AND kr.purpose = 'return'

@@ -2,7 +2,7 @@ import { test, before, after, beforeEach, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createTestDatabase, seed, startFakeModel, startApp,
-  TOKENS, UNITS, link, JPEG_B64, singleResult, det,
+  TOKENS, UNITS, link, JPEG_B64, singleResult, det, returnScan,
 } from './helpers/testEnv.js';
 
 let model;
@@ -81,8 +81,7 @@ describe('teacher role', () => {
     assert.equal(ok.status, 201);
     assert.equal(ok.body.data.teacher_id, 'teacher3');
     const teachers = await app.request('GET', '/api/admin/teachers', null, cookies.admin);
-    // Directory teachers first, then teacher accounts that exist only in the database (t1).
-    assert.deepEqual(teachers.body.data.map((t) => t.id), ['teacher1', 'teacher2', 'teacher3', 't1']);
+    assert.deepEqual(teachers.body.data.map((t) => t.id), ['teacher1', 'teacher2', 'teacher3']);
   });
 });
 
@@ -176,19 +175,25 @@ describe('event notifications', () => {
   test('a late return says so to the borrower and teacher; the admin gets a check task', async () => {
     const { id } = (await borrowUno()).body.data;
     await q("UPDATE reservations SET due_at = NOW() - INTERVAL '5 minutes' WHERE id = $1", [id]);
-    const res = await app.request('PATCH', `/api/reservations/${id}/return`, { qr_text: link(TOKENS.uno) }, cookies.s1);
+    const scanId = await returnScan(app, model, cookies.s1, id, link(TOKENS.uno));
+    const res = await app.request('PATCH', `/api/reservations/${id}/return`,
+      { qr_text: link(TOKENS.uno), single_scan_id: scanId }, cookies.s1);
     assert.equal(res.status, 200);
     const [returned] = await notes('s1', 'returned');
     assert.match(returned.title, /late/);
     assert.equal(returned.data.late, true);
     assert.match((await notes('t1', 'student_returned'))[0].title, /late/);
     const [check] = await notes('admin', 'return_check');
-    assert.match(check.body, /returned without a scan/);
+    assert.match(check.body, /late/);
   });
 
   test('resolving a flagged return tells the borrower; an unflagged one does not', async () => {
     const flagged = (await borrowUno()).body.data;
-    await app.request('PATCH', `/api/reservations/${flagged.id}/return`, { qr_text: link(TOKENS.uno) }, cookies.s1);
+    const scanId = await returnScan(app, model, cookies.s1, flagged.id, link(TOKENS.uno));
+    await app.request('PATCH', `/api/reservations/${flagged.id}/return`,
+      { qr_text: link(TOKENS.uno), single_scan_id: scanId }, cookies.s1);
+    // New returns are never flagged; one from before that rule still is.
+    await q("UPDATE reservations SET return_flag = 'unsure' WHERE id = $1", [flagged.id]);
     assert.equal((await app.request('PATCH', `/api/admin/reservations/${flagged.id}/verify`, {}, cookies.admin)).status, 200);
     const [resolved] = await notes('s1', 'return_resolved');
     assert.equal(resolved.data.approved, true);

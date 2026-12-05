@@ -87,8 +87,7 @@ export const handleVerifySingleFrame = scanFrameHandler('single', verifySingleFr
 
 export const handleGetAvailableKits = async (req, res, next) => {
   try {
-    const { kits, kit_qr_required } = await getAvailableKits();
-    return res.json({ data: kits, kit_qr_required });
+    return res.json({ data: await getAvailableKits() });
   } catch (err) { next(err); }
 };
 

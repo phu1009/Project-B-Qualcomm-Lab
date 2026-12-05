@@ -13,10 +13,12 @@ import { AppError }                                      from '../utils/AppError
 import { pool }                                          from '../config/db.js';
 import { registerUnitQrToken, resolveReturn }            from '../services/ReservationService.js';
 import { getUserFace, deleteUserFaces }                  from '../services/faceStorage.js';
-import { getAllTeachers }                                from '../services/teachers.js';
+import { listTeachers }                                  from '../services/people.js';
+import { readReturnPhoto }                               from '../services/returnPhotos.js';
+import { readCheckoutPhoto }                             from '../services/checkoutPhotos.js';
+import { createAccount, listAccounts, resetAccountPassword } from '../services/accountService.js';
+import { listClassesForStudent, enrolStudent, unenrolStudent } from '../services/enrolmentService.js';
 import { updateUnitAndNotify }                           from '../services/watchService.js';
-import { listStudentAccounts, createStudentAccount, resetStudentPassword,
-         listAccounts, createAccount, resetPassword }    from '../services/accountService.js';
 import fs                                                from 'fs';
 
 // ── Dashboard ─────────────────────────────────────────────────────────────────
@@ -54,17 +56,17 @@ export const handleGetClassStudents = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-// A class's teacher must be a known teacher (directory or admin-created; picked from GET /teachers).
+// A class's teacher must be a directory or admin-made teacher (picked from GET /teachers).
 const checkTeacher = async (teacherId) => {
   if (teacherId === undefined || teacherId === null) return;
-  const teachers = await getAllTeachers();
+  const teachers = await listTeachers();
   if (!teachers.some((t) => t.id === teacherId))
     throw new AppError('teacher_id must be one of the teachers from GET /api/admin/teachers', 400);
 };
 
 export const handleGetTeachers = async (req, res, next) => {
   try {
-    return res.json({ data: await getAllTeachers() });
+    return res.json({ data: await listTeachers() });
   } catch (err) { next(err); }
 };
 
@@ -95,50 +97,6 @@ export const handleDeleteClass = async (req, res, next) => {
     const result = await deleteClass(parseInt(req.params.id));
     if (!result) throw new AppError('Class not found', 404);
     return res.json({ message: 'Class deleted' });
-  } catch (err) { next(err); }
-};
-
-// ── Student accounts ──────────────────────────────────────────────────────────
-export const handleGetStudents = async (req, res, next) => {
-  try {
-    return res.json({ data: await listStudentAccounts() });
-  } catch (err) { next(err); }
-};
-
-export const handleCreateStudent = async (req, res, next) => {
-  try {
-    const { id, password } = req.body ?? {};
-    const user = await createStudentAccount({ id, password });
-    return res.status(201).json({ message: `Account ${user.id} created`, data: user });
-  } catch (err) { next(err); }
-};
-
-export const handleResetStudentPassword = async (req, res, next) => {
-  try {
-    const user = await resetStudentPassword(req.params.id, req.body?.password);
-    return res.json({ message: `Password of ${user.id} updated`, data: user });
-  } catch (err) { next(err); }
-};
-
-// Accounts of either role (?role=student|teacher), for the Accounts page.
-export const handleGetAccounts = async (req, res, next) => {
-  try {
-    return res.json({ data: await listAccounts(String(req.query.role ?? '')) });
-  } catch (err) { next(err); }
-};
-
-export const handleCreateAccount = async (req, res, next) => {
-  try {
-    const { id, password, role } = req.body ?? {};
-    const user = await createAccount({ id, password, role });
-    return res.status(201).json({ message: `Account ${user.id} created`, data: user });
-  } catch (err) { next(err); }
-};
-
-export const handleResetAccountPassword = async (req, res, next) => {
-  try {
-    const user = await resetPassword(req.params.id, req.body?.password, String(req.body?.role ?? ''));
-    return res.json({ message: `Password of ${user.id} updated`, data: user });
   } catch (err) { next(err); }
 };
 
@@ -232,6 +190,48 @@ export const handleGetUserFace = async (req, res, next) => {
 };
 
 // Clears a registered face so the person can register again at the kiosk.
+// ── Accounts ──────────────────────────────────────────────────────────────────
+export const handleGetAccounts = async (req, res, next) => {
+  try {
+    return res.json({ data: await listAccounts() });
+  } catch (err) { next(err); }
+};
+
+// { id, role: 'student' | 'teacher', password?, class_ids? }
+export const handleCreateAccount = async (req, res, next) => {
+  try {
+    return res.status(201).json({ data: await createAccount(req.session.user, req.body ?? {}) });
+  } catch (err) { next(err); }
+};
+
+export const handleResetAccountPassword = async (req, res, next) => {
+  try {
+    const result = await resetAccountPassword(req.params.id, req.body?.password);
+    return res.json({ message: `Password of ${result.id} updated`, data: result });
+  } catch (err) { next(err); }
+};
+
+// Enrolment by the admin: one student in one existing class session.
+export const handleGetStudentClasses = async (req, res, next) => {
+  try {
+    return res.json({ data: await listClassesForStudent(req.params.id) });
+  } catch (err) { next(err); }
+};
+
+export const handleEnrolStudent = async (req, res, next) => {
+  try {
+    const result = await enrolStudent(req.params.id, req.body?.user_id);
+    return res.status(201).json({ message: `${result.user_id} added to ${result.label}`, data: result });
+  } catch (err) { next(err); }
+};
+
+export const handleUnenrolStudent = async (req, res, next) => {
+  try {
+    const result = await unenrolStudent(req.params.id, req.params.userId);
+    return res.json({ message: `${result.user_id} removed from ${result.label}`, data: result });
+  } catch (err) { next(err); }
+};
+
 export const handleGetFaces = async (req, res, next) => {
   try {
     const { rows } = await pool.query(
@@ -290,6 +290,23 @@ export const handleGetPendingReturns = async (req, res, next) => {
   try {
     const result = await getPendingReturns(req.pagination);
     return res.json(result);
+  } catch (err) { next(err); }
+};
+
+// A photo taken while the borrower scanned the item to return it.
+export const handleGetReturnPhoto = async (req, res, next) => {
+  try {
+    const image = await readReturnPhoto(req.params.id);
+    res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    return res.send(image);
+  } catch (err) { next(err); }
+};
+
+export const handleGetCheckoutPhoto = async (req, res, next) => {
+  try {
+    const image = await readCheckoutPhoto(req.params.kind, req.params.id);
+    res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    return res.send(image);
   } catch (err) { next(err); }
 };
 

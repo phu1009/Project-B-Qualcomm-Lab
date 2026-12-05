@@ -28,6 +28,7 @@ export const postFace = async (path, body) => {
   if (response.status === 422 && detail?.message) {
     const error = new AppError(detail.message, 422);
     error.reason = detail.reason;
+    error.step = detail.step ?? null;
     throw error;
   }
   if (response.status === 404) throw new AppError('No face is registered for this account', 404);
@@ -36,14 +37,3 @@ export const postFace = async (path, body) => {
   throw new AppError('Face service failed', 502);
 };
 
-// Throws a 422 AppError with a user-facing message unless the image shows exactly
-// one real face that is big enough.
-export const requireGoodFace = async (imageB64) => {
-  const result = await postFace('/face/check', { image_b64: imageB64 });
-  if (!result.ok) {
-    const error = new AppError(result.message || 'Face image was not accepted', 422);
-    error.reason = result.reason;
-    throw error;
-  }
-  return result;
-};

@@ -34,9 +34,8 @@ export const getMe = (req, res) => {
 
 export const handleFaceCapture = async (req, res, next) => {
   try {
-    const { dataUrl } = req.body;
-    if (!dataUrl) throw new AppError('No image provided', 400);
-    const token = await captureFace(dataUrl);
+    // { challenge_id, frames: [one image per pose] } from POST /api/kiosk/challenge
+    const token = await captureFace(req.body ?? {});
     return res.status(200).json({ token });
   } catch (err) { next(err); }
 };

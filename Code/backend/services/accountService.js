@@ -1,72 +1,133 @@
+// Accounts on the admin web: everyone from the directory, plus accounts the admin
+// creates for students and teachers who are not in it.
+//
+// A new account can be given a password, or left without one: then, like a
+// directory account, the first login sets it. A new student can be put straight
+// into classes (the directory sync never removes them, see classSync.js); a new
+// teacher is picked as a class's teacher on the Classes page.
 import bcrypt from 'bcrypt';
-import { getUserByUserId, createUser, getAccountsByRole, setPasswordHash } from '../models/User.js';
-import { getMockUser } from './mockDirectory.js';
+import { pool } from '../config/db.js';
 import { AppError } from '../utils/AppError.js';
+import { getMockUser, getMockUsers } from './mockDirectory.js';
+import { classLabel } from './enrolmentService.js';
 
-// Accounts the lab admin creates for a new student or teacher, so they can log
-// in straight away with the id and password the admin gives them. A created
-// teacher has the same rights as a directory teacher (see services/teachers.js).
-const SALT_ROUNDS = 10;
-const ROLES = { student: 'Student', teacher: 'Teacher' };
-const ID_PATTERN = /^[A-Za-z0-9._-]{3,32}$/;
+const ID_PATTERN = /^[A-Za-z0-9._-]{2,32}$/;
+const ROLES = new Set(['student', 'teacher']);
 const MIN_PASSWORD = 4;
-const MAX_PASSWORD = 72; // bcrypt ignores anything longer
+const NO_PASSWORD_YET = ''; // as in AuthService: the first login sets it
 
-const checkRole = (role) => {
-  if (!Object.hasOwn(ROLES, role)) throw new AppError('role must be student or teacher', 400);
-  return role;
+// -> [{ id, role, source: 'directory' | 'admin', has_account, has_password, has_face,
+//       class_count, created_by }]  directory first, then admin-made, by id
+export const listAccounts = async () => {
+  const { rows } = await pool.query(
+    `SELECT u.id, r.name AS role, u.created_by, u.password_hash <> '' AS has_password,
+            EXISTS (SELECT 1 FROM user_faces f WHERE f.user_id = u.id) AS has_face
+       FROM users u JOIN roles r ON r.id = u.role_id
+      WHERE r.name IN ('student', 'teacher')`,
+  );
+  const { rows: enrolled } = await pool.query(
+    `SELECT user_id, COUNT(*)::int AS n FROM timetable_user GROUP BY user_id
+     UNION ALL
+     SELECT teacher_id, COUNT(*)::int FROM timetable WHERE teacher_id IS NOT NULL GROUP BY teacher_id`,
+  );
+  const classCount = new Map();
+  for (const row of enrolled) classCount.set(row.user_id, (classCount.get(row.user_id) ?? 0) + row.n);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+
+  const view = (id, role, source) => {
+    const row = byId.get(id);
+    return {
+      id, role, source,
+      has_account: Boolean(row),
+      has_password: Boolean(row?.has_password),
+      has_face: Boolean(row?.has_face),
+      class_count: classCount.get(id) ?? 0,
+      created_by: row?.created_by ?? null,
+    };
+  };
+  const directory = (await getMockUsers()).filter((u) => ROLES.has(u.role));
+  const inDirectory = new Set(directory.map((u) => u.id));
+  const made = rows
+    .filter((row) => row.created_by && !inDirectory.has(row.id))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  return [
+    ...directory.map((u) => view(u.id, u.role, 'directory')),
+    ...made.map((row) => view(row.id, row.role, 'admin')),
+  ];
 };
 
-const cleanId = (id, role) => {
-  const value = typeof id === 'string' ? id.trim() : '';
-  if (!ID_PATTERN.test(value))
-    throw new AppError(`${ROLES[role]} ID must be 3-32 characters: letters, digits, dot, dash or underscore`, 400);
-  return value;
-};
+// { id, role: 'student' | 'teacher', password?, class_ids?: [timetable id] } -> account
+export const createAccount = async (admin, body = {}) => {
+  const id = typeof body.id === 'string' ? body.id.trim() : '';
+  if (!ID_PATTERN.test(id))
+    throw new AppError('The id must be 2-32 letters, digits, dots, dashes or underscores', 400);
+  const role = body.role;
+  if (!ROLES.has(role)) throw new AppError('role must be student or teacher', 400);
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (password && password.length < MIN_PASSWORD)
+    throw new AppError(`The password needs at least ${MIN_PASSWORD} characters (or leave it empty)`, 400);
+  const classIds = Array.isArray(body.class_ids) ? [...new Set(body.class_ids.map(Number))] : [];
+  if (classIds.some((n) => !Number.isInteger(n) || n <= 0)) throw new AppError('class_ids must be class ids', 400);
+  if (classIds.length && role !== 'student')
+    throw new AppError('Only students are enrolled here; pick a teacher on the Classes page', 400);
 
-const checkPassword = (password) => {
-  if (typeof password !== 'string' || password.length < MIN_PASSWORD || password.length > MAX_PASSWORD)
-    throw new AppError(`Password must be ${MIN_PASSWORD}-${MAX_PASSWORD} characters`, 400);
-};
+  if (await getMockUser(id)) throw new AppError('That id is already in the school directory', 409, 'taken');
+  const passwordHash = password ? await bcrypt.hash(password, 10) : NO_PASSWORD_YET;
 
-export const listAccounts = async (role) => {
-  const rows = await getAccountsByRole(checkRole(role));
-  return Promise.all(rows.map(async (row) => ({
-    ...row,
-    has_class: row.enrolled_classes > 0,
-    source: (await getMockUser(row.id)) ? 'directory' : 'admin',
-  })));
-};
-
-export const createAccount = async ({ id, password, role }) => {
-  checkRole(role);
-  const accountId = cleanId(id, role);
-  checkPassword(password);
-  if (await getUserByUserId(accountId)) throw new AppError(`An account with ID ${accountId} already exists`, 409);
-  const known = await getMockUser(accountId);
-  if (known && known.role !== role)
-    throw new AppError(`${accountId} is a ${known.role} in the school directory, not a ${role}`, 409);
-
-  const hash = await bcrypt.hash(password, SALT_ROUNDS);
+  const client = await pool.connect();
   try {
-    const user = await createUser(accountId, hash, role);
-    return { id: user.id, role: user.role };
-  } catch (err) {
-    if (err.code === '23505') throw new AppError(`An account with ID ${accountId} already exists`, 409);
-    throw err;
+    await client.query('BEGIN');
+    const { rowCount } = await client.query(
+      `INSERT INTO users (id, password_hash, role_id, created_by)
+       VALUES ($1, $2, (SELECT id FROM roles WHERE name = $3), $4)
+       ON CONFLICT (id) DO NOTHING`,
+      [id, passwordHash, role, admin.id],
+    );
+    if (!rowCount) throw new AppError('That id already has an account', 409, 'taken');
+    if (classIds.length) {
+      const { rows: found } = await client.query(
+        `SELECT t.id, t.day_of_week, t.start_time, t.end_time, t.teacher_id, c.name AS course_name
+           FROM timetable t JOIN courses c ON c.id = t.course_id
+          WHERE t.id = ANY($1::int[]) ORDER BY t.day_of_week, t.start_time`,
+        [classIds],
+      );
+      if (found.length !== classIds.length) throw new AppError('One of the classes does not exist', 400);
+      // Two sessions at the same time (e.g. two sessions of one course): only one can be attended.
+      for (let i = 1; i < found.length; i++) {
+        const [a, b] = [found[i - 1], found[i]];
+        if (a.day_of_week === b.day_of_week && a.start_time < b.end_time && b.start_time < a.end_time)
+          throw new AppError(`${classLabel(a)} and ${classLabel(b)} are at the same time: pick one`, 409);
+      }
+      await client.query(
+        `INSERT INTO timetable_user (timetable_id, user_id, added_by_admin)
+         SELECT unnest($1::int[]), $2, TRUE ON CONFLICT DO NOTHING`,
+        [classIds, id],
+      );
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
   }
+  return (await listAccounts()).find((a) => a.id === id);
 };
 
-export const resetPassword = async (id, password, role) => {
-  checkRole(role);
-  checkPassword(password);
-  const user = await getUserByUserId(String(id));
-  if (!user || user.role !== role) throw new AppError(`${ROLES[role]} account not found`, 404);
-  await setPasswordHash(user.id, await bcrypt.hash(password, SALT_ROUNDS));
-  return { id: user.id };
+// A new password for a student or teacher who has an account (a directory person
+// who never logged in has none yet: their first login sets it).
+export const resetAccountPassword = async (rawId, password) => {
+  const id = typeof rawId === 'string' ? rawId.trim() : '';
+  if (typeof password !== 'string' || password.length < MIN_PASSWORD)
+    throw new AppError(`The password needs at least ${MIN_PASSWORD} characters`, 400);
+  const hash = await bcrypt.hash(password, 10);
+  const { rowCount } = await pool.query(
+    `UPDATE users u SET password_hash = $2
+       FROM roles r
+      WHERE u.id = $1 AND r.id = u.role_id AND r.name = ANY($3::text[])`,
+    [id, hash, [...ROLES]],
+  );
+  if (!rowCount)
+    throw new AppError(`${id} has no account yet: the first login sets the password`, 404);
+  return { id };
 };
-
-// Kept for the Students endpoints.
-export const listStudentAccounts = () => listAccounts('student');
-export const createStudentAccount = ({ id, password }) => createAccount({ id, password, role: 'student' });
-export const resetStudentPassword = (id, password) => resetPassword(id, password, 'student');

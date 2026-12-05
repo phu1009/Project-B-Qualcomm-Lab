@@ -31,16 +31,93 @@ export const getMyTimetable = async (userId) => {
   return rows;
 };
 
+// Students of one class. Directory students who never logged in have no users
+// row yet but are enrolled all the same, so the join is a LEFT JOIN.
 export const getClassStudents = async (timetableId) => {
   const { rows } = await pool.query(
-    `SELECT u.id AS user_id, u.created_at
+    `SELECT tu.user_id, u.created_at, tu.added_by_admin, (u.id IS NOT NULL) AS has_account
      FROM timetable_user tu
-     JOIN users u ON u.id = tu.user_id
+     LEFT JOIN users u ON u.id = tu.user_id
      WHERE tu.timetable_id = $1
-     ORDER BY u.id`,
+     ORDER BY tu.user_id`,
     [timetableId]
   );
   return rows;
+};
+
+export const getClassById = async (id) => {
+  const { rows } = await pool.query(
+    `SELECT t.id, t.day_of_week, t.start_time, t.end_time, t.teacher_id, t.external_key,
+            c.name AS course_name
+     FROM timetable t
+     JOIN courses c ON c.id = t.course_id
+     WHERE t.id = $1`,
+    [id]
+  );
+  return rows[0] ?? null;
+};
+
+// Every class slot with one student's enrolment, for the admin's enrol picker.
+// Grouped by course so several sessions of one course sit together.
+export const getClassesForStudent = async (userId) => {
+  const { rows } = await pool.query(
+    `SELECT t.id, t.day_of_week, t.start_time, t.end_time, t.teacher_id, t.external_key,
+            c.name AS course_name,
+            (tu.user_id IS NOT NULL) AS enrolled,
+            COALESCE(tu.added_by_admin, false) AS added_by_admin,
+            (SELECT COUNT(*)::int FROM timetable_user x WHERE x.timetable_id = t.id) AS student_count
+     FROM timetable t
+     JOIN courses c ON c.id = t.course_id
+     LEFT JOIN timetable_user tu ON tu.timetable_id = t.id AND tu.user_id = $1
+     ORDER BY c.name, t.day_of_week, t.start_time, t.id`,
+    [userId]
+  );
+  return rows;
+};
+
+// Another class of this person (attending or teaching) on the same day whose
+// time overlaps class `timetableId`, or null.
+export const findClash = async (userId, timetableId) => {
+  const { rows } = await pool.query(
+    `SELECT o.id, o.day_of_week, o.start_time, o.end_time, o.teacher_id, c.name AS course_name
+     FROM timetable t
+     JOIN timetable o ON o.id <> t.id AND o.day_of_week = t.day_of_week
+                     AND o.start_time < t.end_time AND t.start_time < o.end_time
+     JOIN courses c ON c.id = o.course_id
+     WHERE t.id = $2
+       AND (o.teacher_id = $1
+            OR EXISTS (SELECT 1 FROM timetable_user tu WHERE tu.timetable_id = o.id AND tu.user_id = $1))
+     ORDER BY o.start_time
+     LIMIT 1`,
+    [userId, timetableId]
+  );
+  return rows[0] ?? null;
+};
+
+export const getEnrolment = async (timetableId, userId) => {
+  const { rows } = await pool.query(
+    'SELECT added_by_admin FROM timetable_user WHERE timetable_id = $1 AND user_id = $2',
+    [timetableId, userId]
+  );
+  return rows[0] ?? null;
+};
+
+export const addEnrolment = async (db, timetableId, userId) => {
+  const { rowCount } = await db.query(
+    `INSERT INTO timetable_user (timetable_id, user_id, added_by_admin)
+     VALUES ($1, $2, true) ON CONFLICT DO NOTHING`,
+    [timetableId, userId]
+  );
+  return rowCount > 0;
+};
+
+// Only enrolment the admin added can be removed: the directory's comes back at the next sync.
+export const removeEnrolment = async (timetableId, userId) => {
+  const { rowCount } = await pool.query(
+    'DELETE FROM timetable_user WHERE timetable_id = $1 AND user_id = $2 AND added_by_admin',
+    [timetableId, userId]
+  );
+  return rowCount > 0;
 };
 
 export const createClass = async (courseId, dayOfWeek, startTime, endTime, teacherId = null) => {

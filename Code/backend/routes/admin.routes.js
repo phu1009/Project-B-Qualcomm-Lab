@@ -7,15 +7,15 @@ import {
   handleGetItems, handleAddItem, handleUpdateItem, handleDeleteItem,
   handleGetItemUnits, handleAddItemUnit, handleUpdateItemUnit, handleDeleteItemUnit,
   handleSetItemUnitQrToken, handleGetUserFace, handleGetTeachers, handleDeleteUserFace,
-  handleGetFaces,
+  handleGetFaces, handleGetAccounts, handleCreateAccount, handleResetAccountPassword,
+  handleGetStudentClasses, handleEnrolStudent, handleUnenrolStudent,
   handleGetAllReservations, handleGetReservationDetail,
   handleGetPendingReturns, handleVerifyReturn, handleReportIssue,
   handleGetLogs,
   handleGetLabs, handleGetCourses,
   handleGetLabChecklist,
+  handleGetReturnPhoto, handleGetCheckoutPhoto,
   handleGetFeedback,
-  handleGetStudents, handleCreateStudent, handleResetStudentPassword,
-  handleGetAccounts, handleCreateAccount, handleResetAccountPassword,
 } from '../controllers/AdminController.js';
 
 const router = express.Router();
@@ -24,18 +24,12 @@ const admin = requireRoles('admin');
 // Dashboard
 router.get('/dashboard', admin, handleDashboard);
 
-// Accounts: the admin creates one for a new student or teacher, who logs in straight away
-router.get('/accounts',                admin,           handleGetAccounts);
-router.post('/accounts',               admin,           handleCreateAccount);
-router.patch('/accounts/:id/password', admin,           handleResetAccountPassword);
-router.get('/students',                admin,           handleGetStudents);
-router.post('/students',               admin,           handleCreateStudent);
-router.patch('/students/:id/password', admin,           handleResetStudentPassword);
-
 // Class Management
 router.get('/teachers',          admin,           handleGetTeachers);
 router.get('/classes',           admin, paginate, handleGetClasses);
 router.get('/classes/:id/students', admin,        handleGetClassStudents);
+router.post('/classes/:id/students', admin,       handleEnrolStudent);
+router.delete('/classes/:id/students/:userId', admin, handleUnenrolStudent);
 router.post('/classes',          admin,           handleCreateClass);
 router.patch('/classes/:id',     admin,           handleUpdateClass);
 router.delete('/classes/:id',    admin,           handleDeleteClass);
@@ -54,6 +48,10 @@ router.delete('/item-units/:id', admin,           handleDeleteItemUnit);
 router.put('/item-units/:id/qr-token', admin,     handleSetItemUnitQrToken);
 
 // Faces
+router.get('/accounts',             admin,           handleGetAccounts);
+router.post('/accounts',            admin,           handleCreateAccount);
+router.patch('/accounts/:id/password', admin,        handleResetAccountPassword);
+router.get('/accounts/:id/classes', admin,           handleGetStudentClasses);
 router.get('/faces',                admin,           handleGetFaces);
 router.get('/users/:id/face',       admin,           handleGetUserFace);
 router.delete('/users/:id/face',    admin,           handleDeleteUserFace);
@@ -64,6 +62,8 @@ router.get('/reservations/:id',       admin,           handleGetReservationDetai
 
 // Verification Panel
 router.get('/pending-returns',        admin, paginate, handleGetPendingReturns);
+router.get('/return-photos/:id',      admin,           handleGetReturnPhoto);
+router.get('/checkout-photos/:kind/:id', admin,         handleGetCheckoutPhoto);
 router.patch('/reservations/:id/verify',  admin,       handleVerifyReturn);
 router.patch('/reservations/:id/report',  admin,       handleReportIssue);
 

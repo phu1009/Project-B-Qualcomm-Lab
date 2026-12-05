@@ -1,8 +1,9 @@
 import { test, before, after, beforeEach, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   createTestDatabase, seed, startFakeModel, startApp,
-  TOKENS, UNITS, link, JPEG_B64, kitResult, singleResult, det,
+  TOKENS, UNITS, link, JPEG_B64, kitResult, singleResult, det, returnPhoto, returnScan,
 } from './helpers/testEnv.js';
 
 let model;
@@ -23,7 +24,6 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  delete process.env.KIT_QR_REQUIRED;
   await seed(app.pool);
   model.kit = () => kitResult({ sensor: 6 });
   model.single = () => singleResult(det('QR-code'), det('Arduino-UNO-R3'));
@@ -38,7 +38,7 @@ const unitStatus = async (id) => (await q('SELECT status FROM item_units WHERE i
 
 const singleFrame = (cookie, token, extra = {}) => app.request('POST', '/api/reservations/scan-frame/single',
   { qr_text: link(token), image_b64: JPEG_B64, ...extra }, cookie);
-// Kits are picked by unit id while KIT_QR_REQUIRED is off (no kit stickers yet).
+// Kits have no QR sticker: they are picked from the list by unit id.
 const kitFrame = (cookie, extra = {}) => app.request('POST', '/api/reservations/scan-frame/kit',
   { kit_unit_id: UNITS.kit, image_b64: JPEG_B64, ...extra }, cookie);
 const kitReturnFrame = (cookie, reservationId, extra = {}) => app.request('POST', '/api/reservations/scan-frame/kit',
@@ -187,19 +187,28 @@ describe('kit checkout and the empty-kit rule', () => {
     assert.equal(wrong.body.data.kit_scan_id, null);
   });
 
-  test('kit picked by unit id while KIT_QR_REQUIRED is off; refused once it is on', async () => {
+  test('kits are picked from the list by unit id; a QR code on a kit is refused', async () => {
     const kits = await app.request('GET', '/api/reservations/kits', null, s1);
-    assert.equal(kits.body.kit_qr_required, false);
     assert.deepEqual(kits.body.data.map((k) => k.unit_id), [UNITS.kit]);
-    process.env.KIT_QR_REQUIRED = 'true';
-    assert.equal((await app.request('GET', '/api/reservations/kits', null, s1)).body.kit_qr_required, true);
-    const byId = await kitFrame(s1);
-    assert.equal(byId.status, 400);
-    assert.match(byId.body.message, /Scan the QR code/);
+    assert.equal(kits.body.kit_qr_required, undefined);
+    // The seed still has an old sticker on the kit: it borrows nothing.
     const byQr = await kitFrame(s1, { kit_unit_id: undefined, qr_text: link(TOKENS.kit), persist_scan: true });
-    assert.equal(byQr.status, 200);
-    const res = await borrow(s1, TOKENS.kit, { kit_scan_id: byQr.body.data.kit_scan_id });
+    assert.equal(byQr.status, 400);
+    assert.match(byQr.body.message, /pick the kit from the list/);
+    const byId = await kitFrame(s1, { persist_scan: true });
+    assert.equal(byId.status, 200);
+    assert.equal((await borrow(s1, TOKENS.kit, { kit_scan_id: byId.body.data.kit_scan_id })).status, 400);
+    const res = await app.request('POST', '/api/reservations',
+      { kit_unit_id: UNITS.kit, kit_scan_id: byId.body.data.kit_scan_id }, s1);
     assert.equal(res.status, 201);
+  });
+
+  test('the admin cannot put a QR sticker on a kit', async () => {
+    const res = await app.request('PUT', `/api/admin/item-units/${UNITS.kit}/qr-token`, { qr: link('Kitt0002') }, adminCookie);
+    assert.equal(res.status, 400);
+    assert.match(res.body.message, /Kits have no QR sticker/);
+    assert.equal((await app.request('PUT', `/api/admin/item-units/${UNITS.kit}/qr-token`, { qr: null }, adminCookie)).status, 200,
+      'an old sticker can still be cleared');
   });
 
   test('kit_unit_id cannot pick a single item', async () => {
@@ -281,24 +290,122 @@ describe('return', () => {
     ]);
   });
 
-  test('single item, wrong class: return is flagged and the failed scan attached', async () => {
+  test('single item, wrong class: the scan is not saved and the item cannot be returned', async () => {
     const loan = await borrowSingle();
     model.single = () => singleResult(det('QR-code'), det('Arduino-Nano-Every'));
     const scan = await singleFrame(s1, TOKENS.uno, { purpose: 'return', reservation_id: loan.id, persist_scan: true });
     assert.equal(scan.body.data.return_flag, 'wrong');
-    assert.ok(scan.body.data.single_scan_id);
-    const res = await giveBack(s1, loan.id, TOKENS.uno, { single_scan_id: scan.body.data.single_scan_id });
-    assert.equal(res.body.data.return_flag, 'wrong');
-    const [row] = await q("SELECT status, detected_item_id FROM single_item_scans WHERE purpose = 'return'");
-    assert.deepEqual(row, { status: 'wrong', detected_item_id: 2 });
+    assert.equal(scan.body.data.confirmable, false);
+    assert.equal(scan.body.data.single_scan_id, null);
+    assert.equal((await q("SELECT COUNT(*)::int n FROM single_item_scans WHERE purpose = 'return'"))[0].n, 0);
+    assert.equal(await unitStatus(UNITS.uno), 'Borrowed');
   });
 
-  test('no scan at all (model down): return closes with scan_unavailable', async () => {
+  test('no return without a scan, even when the model is down; the photo is still kept', async () => {
     const loan = await borrowSingle();
+    model.single = () => ({ status: 503, body: { detail: 'model down' } });
+    assert.notEqual((await returnPhoto(app, s1, loan.id, link(TOKENS.uno))).status, 200);
+    assert.equal((await q('SELECT COUNT(*)::int n FROM return_photos WHERE reservation_id = $1', [loan.id]))[0].n, 1);
     const res = await giveBack(s1, loan.id, TOKENS.uno);
-    assert.equal(res.status, 200);
-    assert.equal(res.body.data.return_flag, 'scan_unavailable');
-    assert.equal(await unitStatus(UNITS.uno), 'Needs Checking');
+    assert.equal(res.status, 400);
+    assert.match(res.body.message, /Scan the item/);
+    assert.equal((await q('SELECT actual_return_date FROM reservations WHERE id = $1', [loan.id]))[0].actual_return_date, null);
+  });
+
+  test('a return scan with no photo (saved some other way) is refused', async () => {
+    const loan = await borrowSingle();
+    const [scan] = await q(`INSERT INTO single_item_scans (item_unit_id, user_id, purpose, status,
+        detected_item_class, detected_item_id, item_confidence, qr_confidence, confidence_threshold,
+        model_version, expires_at)
+      VALUES ($1, 's1', 'return', 'success', 'Arduino-UNO-R3', 1, 0.9, 0.9, 0.8, 'x',
+        NOW() + INTERVAL '1 hour') RETURNING id`, [UNITS.uno]);
+    const res = await giveBack(s1, loan.id, TOKENS.uno, { single_scan_id: scan.id });
+    assert.equal(res.status, 409);
+    assert.match(res.body.message, /photo/);
+  });
+
+  test('return photos: one latest preview per loan, the newest 3 official ones; admin can view them', async () => {
+    const loan = await borrowSingle();
+    for (let i = 0; i < 3; i++) await returnPhoto(app, s1, loan.id, link(TOKENS.uno));
+    model.single = () => singleResult(det('QR-code'), det('Arduino-UNO-R3'));
+    let scanId;
+    for (let i = 0; i < 4; i++)
+      scanId = (await singleFrame(s1, TOKENS.uno, { purpose: 'return', reservation_id: loan.id, persist_scan: true }))
+        .body.data.single_scan_id;
+    const kinds = (await q('SELECT kind FROM return_photos WHERE reservation_id = $1 ORDER BY kind', [loan.id]))
+      .map((r) => r.kind);
+    assert.deepEqual(kinds, ['latest', 'official', 'official', 'official']);
+    assert.equal(fs.readdirSync(process.env.RETURN_PHOTO_DIR).length >= 4, true);
+    assert.equal((await giveBack(s1, loan.id, TOKENS.uno, { single_scan_id: scanId })).status, 200);
+
+    const pending = (await app.request('GET', '/api/admin/pending-returns', null, adminCookie)).body.data
+      .find((r) => r.id === loan.id);
+    assert.equal(pending.return_photos.length, 4);
+    assert.equal(pending.return_photos[0].kind, 'official', 'official photos first');
+    const photo = await fetch(`${app.base}/api/admin/return-photos/${pending.return_photos[0].id}`,
+      { headers: { cookie: adminCookie } });
+    assert.equal(photo.status, 200);
+    assert.equal(photo.headers.get('content-type'), 'image/jpeg');
+    assert.deepEqual(Buffer.from(await photo.arrayBuffer()), Buffer.from(JPEG_B64, 'base64'));
+    const asStudent = await app.request('GET', `/api/admin/return-photos/${pending.return_photos[0].id}`, null, s1);
+    assert.equal(asStudent.status, 403);
+    assert.equal((await app.request('GET', '/api/admin/return-photos/999999', null, adminCookie)).status, 404);
+  });
+
+  test('checkout photos: the passing borrow scan keeps its frame; the admin sees it next to the return', async () => {
+    const before = fs.readdirSync(process.env.CHECKOUT_PHOTO_DIR).length;
+    // A preview and a failed scan keep no photo.
+    await singleFrame(s1, TOKENS.uno);
+    model.single = () => singleResult(det('QR-code'));
+    await singleFrame(s1, TOKENS.uno, { persist_scan: true });
+    assert.equal(fs.readdirSync(process.env.CHECKOUT_PHOTO_DIR).length, before);
+    model.single = () => singleResult(det('QR-code'), det('Arduino-UNO-R3'));
+
+    const loan = await borrowSingle();
+    const [scan] = await q(`SELECT id, photo_file FROM single_item_scans WHERE reservation_id = $1 AND purpose = 'checkout'`, [loan.id]);
+    assert.match(scan.photo_file, /^[0-9a-f-]{36}\.jpg$/);
+    assert.equal(fs.readdirSync(process.env.CHECKOUT_PHOTO_DIR).length, before + 1);
+
+    const back = await returnScan(app, model, s1, loan.id, link(TOKENS.uno));
+    assert.equal((await giveBack(s1, loan.id, TOKENS.uno, { single_scan_id: back })).status, 200);
+    const [returnScanRow] = await q('SELECT photo_file FROM single_item_scans WHERE id = $1', [back]);
+    assert.equal(returnScanRow.photo_file, null, 'return frames go to return_photos');
+
+    const pending = (await app.request('GET', '/api/admin/pending-returns', null, adminCookie)).body.data
+      .find((r) => r.id === loan.id);
+    assert.deepEqual([pending.checkout_photo.kind, pending.checkout_photo.scan_id], ['single', scan.id]);
+    assert.ok(pending.return_photos.length >= 1);
+    const photo = await fetch(`${app.base}/api/admin/checkout-photos/single/${scan.id}`, { headers: { cookie: adminCookie } });
+    assert.equal(photo.status, 200);
+    assert.equal(photo.headers.get('content-type'), 'image/jpeg');
+    assert.deepEqual(Buffer.from(await photo.arrayBuffer()), Buffer.from(JPEG_B64, 'base64'));
+    assert.equal((await app.request('GET', `/api/admin/checkout-photos/single/${scan.id}`, null, s1)).status, 403);
+    assert.equal((await app.request('GET', `/api/admin/checkout-photos/single/${back}`, null, adminCookie)).status, 404);
+    assert.equal((await app.request('GET', `/api/admin/checkout-photos/other/${scan.id}`, null, adminCookie)).status, 404);
+  });
+
+  test('checkout photos: kits too; an unused borrow scan takes its photo with it when it expires', async () => {
+    const loan = await borrowKit();
+    model.kit = () => kitResult({ empty: 2, sensor: 3, two: 1 });
+    const back = await kitReturnFrame(s1, loan.id);
+    assert.equal((await app.request('PATCH', `/api/reservations/${loan.id}/return`,
+      { kit_scan_id: back.body.data.kit_scan_id }, s1)).status, 200);
+    const pending = (await app.request('GET', '/api/admin/pending-returns', null, adminCookie)).body.data
+      .find((r) => r.id === loan.id);
+    assert.equal(pending.checkout_photo.kind, 'kit');
+    const photo = await fetch(`${app.base}/api/admin/checkout-photos/kit/${pending.checkout_photo.scan_id}`,
+      { headers: { cookie: adminCookie } });
+    assert.equal(photo.status, 200);
+
+    // A passing borrow scan that is never used: once expired, the next scan purges it and its file.
+    model.single = () => singleResult(det('QR-code'), det('Arduino-Nano-Every'));
+    const scan = (await singleFrame(s1, TOKENS.nano, { persist_scan: true })).body.data.single_scan_id;
+    const [{ photo_file: file }] = await q('SELECT photo_file FROM single_item_scans WHERE id = $1', [scan]);
+    assert.ok(fs.existsSync(`${process.env.CHECKOUT_PHOTO_DIR}/${file}`));
+    await q(`UPDATE single_item_scans SET expires_at = NOW() - INTERVAL '2 days' WHERE id = $1`, [scan]);
+    await singleFrame(s1, TOKENS.nano, { persist_scan: true });
+    assert.equal((await q('SELECT COUNT(*)::int n FROM single_item_scans WHERE id = $1', [scan]))[0].n, 0);
+    assert.equal(fs.existsSync(`${process.env.CHECKOUT_PHOTO_DIR}/${file}`), false);
   });
 
   test('kit return needs no QR, only the loan; other students cannot scan it', async () => {
@@ -327,16 +434,18 @@ describe('return', () => {
     const loan = await borrowSingle();
     assert.equal((await giveBack(s2, loan.id, TOKENS.uno)).status, 404);
     assert.equal((await singleFrame(s2, TOKENS.uno, { purpose: 'return', reservation_id: loan.id })).status, 404);
-    assert.equal((await giveBack(s1, loan.id, TOKENS.uno)).status, 200);
-    assert.equal((await giveBack(s1, loan.id, TOKENS.uno)).status, 404);
+    const scanId = await returnScan(app, model, s1, loan.id, link(TOKENS.uno));
+    assert.equal((await giveBack(s1, loan.id, TOKENS.uno, { single_scan_id: scanId })).status, 200);
+    assert.equal((await giveBack(s1, loan.id, TOKENS.uno, { single_scan_id: scanId })).status, 404);
   });
 
   test('QR must be the loaned unit; the unit comes from the reservation', async () => {
     const loan = await borrowSingle();
-    const res = await giveBack(s1, loan.id, TOKENS.nano);
+    const scanId = await returnScan(app, model, s1, loan.id, link(TOKENS.uno));
+    const res = await giveBack(s1, loan.id, TOKENS.nano, { single_scan_id: scanId });
     assert.equal(res.status, 400);
     assert.match(res.body.message, /does not belong/);
-    assert.equal((await giveBack(s1, loan.id, null)).status, 400);
+    assert.equal((await giveBack(s1, loan.id, null, { single_scan_id: scanId })).status, 400);
     assert.equal((await q('SELECT actual_return_date FROM reservations WHERE id = $1', [loan.id]))[0].actual_return_date, null);
   });
 
@@ -368,11 +477,17 @@ describe('return', () => {
       const scan = await kitReturnFrame(s1, loan.id);
       assert.equal(scan.status, 200);
       assert.equal(scan.body.data.return_flag, expected, JSON.stringify(counts));
-      assert.ok(scan.body.data.kit_scan_id, 'return scans are always saved');
+      if (expected) {
+        assert.equal(scan.body.data.kit_scan_id, null, 'a failed return scan is not saved');
+        const res = await app.request('PATCH', `/api/reservations/${loan.id}/return`, {}, s1);
+        assert.equal(res.status, 400);
+        assert.equal(await unitStatus(UNITS.kit), 'Borrowed');
+        continue;
+      }
       const res = await app.request('PATCH', `/api/reservations/${loan.id}/return`,
         { kit_scan_id: scan.body.data.kit_scan_id }, s1);
       assert.equal(res.status, 200);
-      assert.equal(res.body.data.return_flag, expected);
+      assert.equal(res.body.data.return_flag, null);
       assert.equal(await unitStatus(UNITS.kit), 'Needs Checking');
     }
   });
@@ -391,13 +506,14 @@ describe('views and admin', () => {
     assert.equal(nano.kit_type_id, null);
   });
 
-  test('flagged returns show their flag in pending-returns', async () => {
+  test('a returned loan waits in pending-returns, unflagged', async () => {
     const loan = await borrowSingle();
-    await giveBack(s1, loan.id, TOKENS.uno);
+    const scanId = await returnScan(app, model, s1, loan.id, link(TOKENS.uno));
+    assert.equal((await giveBack(s1, loan.id, TOKENS.uno, { single_scan_id: scanId })).status, 200);
     const res = await app.request('GET', '/api/admin/pending-returns', null, adminCookie);
     assert.equal(res.status, 200);
     assert.equal(res.body.data[0].id, loan.id);
-    assert.equal(res.body.data[0].return_flag, 'scan_unavailable');
+    assert.equal(res.body.data[0].return_flag, null);
   });
 
   test('admin registers, rejects duplicate and clears QR tokens', async () => {

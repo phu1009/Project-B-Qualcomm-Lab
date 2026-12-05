@@ -1,13 +1,75 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Scanner } from '@yudiel/react-qr-scanner'
 import { TbQrcode, TbCamera, TbX, TbCircleCheck } from 'react-icons/tb'
-import { getItemUnitsApi, setUnitQrTokenApi } from '../../api/admin.api.js'
+import { getItemUnitsApi, setUnitQrTokenApi, getItemsApi, getLabsApi, addItemUnitApi } from '../../api/admin.api.js'
 import { useToast } from '../../components/Toast.jsx'
+import { fmtUnitId } from '../../utils/format.js'
 import Loading from '../../components/Loading.jsx'
 import * as st from './adminStyles.js'
 
 const RED = '#d02933'
 const displayName = (name) => (name ?? '').replace(/-/g, ' ')
+
+// Kits have no sticker (students pick them from a list), so only single items are listed.
+const singleOnly = (rows) => rows.filter((r) => r.kit_type_id === null)
+
+// Every unit, page by page (the API gives at most 100 at a time).
+async function getAllUnits() {
+  const all = []
+  for (let page = 1; ; page++) {
+    const res = await getItemUnitsApi(page, 100, null)
+    all.push(...res.data)
+    if (res.data.length < 100 || all.length >= res.total) return all
+  }
+}
+
+// A new item on the Inventory page has no physical unit yet, so it has nothing to put a
+// sticker on. List those items here with a button that adds their first unit.
+function ItemsWithoutUnits({ items, labs, onAdded }) {
+  const addToast = useToast()
+  const [labFor, setLabFor] = useState({})
+  const [busy, setBusy] = useState(null)
+  if (items.length === 0) return null
+
+  const add = async (item) => {
+    setBusy(item.id)
+    try {
+      const lab_id = labFor[item.id] ?? labs[0]?.id ?? null
+      const res = await addItemUnitApi({ item_id: item.id, lab_id })
+      addToast(`${displayName(item.name)}: unit ${fmtUnitId(item.id, res.data.id)} added`, 'success')
+      onAdded()
+    } catch (e) { addToast(e.message, 'error') }
+    finally { setBusy(null) }
+  }
+
+  return (
+    <div style={{ ...st.tableCard, padding: 16, marginBottom: 20 }}>
+      <div style={{ fontWeight: 700, marginBottom: 4 }}>Items with no unit yet</div>
+      <p style={{ ...st.muted, margin: '0 0 12px' }}>
+        Add a unit for each physical board, then give it a sticker below.
+      </p>
+      <div style={{ display: 'grid', gap: 8 }}>
+        {items.map((i) => (
+          <div key={i.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ fontWeight: 600, minWidth: 220 }}>{displayName(i.name)}</span>
+            <select
+              style={{ ...st.input, width: 'auto' }}
+              value={labFor[i.id] ?? labs[0]?.id ?? ''}
+              onChange={(e) => setLabFor({ ...labFor, [i.id]: parseInt(e.target.value) || null })}
+              aria-label={`Lab for ${i.name}`}
+            >
+              <option value="">No lab</option>
+              {labs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select>
+            <button type="button" style={st.primaryBtn} disabled={busy === i.id} onClick={() => add(i)}>
+              {busy === i.id ? 'Adding…' : 'Add unit'}
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 // Webcam scan of one unit's sticker: the first QR code read is saved for that unit.
 function ScanModal({ unit, onClose, onSaved }) {
@@ -41,7 +103,7 @@ function ScanModal({ unit, onClose, onSaved }) {
             <div>
               <div style={{ fontWeight: 800, fontSize: 18 }}>Scan the sticker</div>
               <div style={{ color: '#9ca3af', fontSize: 13 }}>
-                Unit #{unit.id} · {displayName(unit.item_name)}
+                {fmtUnitId(unit.item_id, unit.id)} · {displayName(unit.item_name)}
               </div>
             </div>
           </div>
@@ -90,7 +152,7 @@ function UnitRow({ unit, onSaved, onScan }) {
     setError(null)
     try {
       const res = await setUnitQrTokenApi(unit.id, value.trim())
-      addToast(`Unit ${unit.id}: sticker ${res.data.qr_token} registered`, 'success')
+      addToast(`${fmtUnitId(unit.item_id, unit.id)}: sticker ${res.data.qr_token} registered`, 'success')
       setValue('')
       onSaved()
     } catch (e) {
@@ -100,7 +162,7 @@ function UnitRow({ unit, onSaved, onScan }) {
 
   return (
     <tr>
-      <td style={st.td}><span style={st.idBadge}>#{unit.id}</span></td>
+      <td style={{ ...st.td, whiteSpace: 'nowrap' }}><span style={st.idBadge}>{fmtUnitId(unit.item_id, unit.id)}</span></td>
       <td style={{ ...st.td, fontWeight: 600, color: '#111' }}>{displayName(unit.item_name)}</td>
       <td style={st.td}>{unit.lab_name ?? '—'}</td>
       <td style={st.td}>{unit.status}</td>
@@ -139,23 +201,29 @@ function UnitRow({ unit, onSaved, onScan }) {
 export default function QrTokens() {
   const addToast = useToast()
   const [units, setUnits] = useState(null)
+  const [items, setItems] = useState([])
+  const [labs, setLabs] = useState([])
   const [scanning, setScanning] = useState(null)
 
   const fetchData = useCallback(
-    () => getItemUnitsApi(1, 100, null).then((r) => setUnits(r.data)).catch((e) => addToast(e.message, 'error')),
+    () => Promise.all([getAllUnits(), getItemsApi()])
+      .then(([u, i]) => { setUnits(singleOnly(u)); setItems(singleOnly(i.data)) })
+      .catch((e) => addToast(e.message, 'error')),
     [addToast],
   )
 
   useEffect(() => {
     let active = true
-    getItemUnitsApi(1, 100, null)
-      .then((r) => { if (active) setUnits(r.data) })
+    Promise.all([getAllUnits(), getItemsApi()])
+      .then(([u, i]) => { if (active) { setUnits(singleOnly(u)); setItems(singleOnly(i.data)) } })
       .catch((e) => addToast(e.message, 'error'))
+    getLabsApi().then((r) => { if (active) setLabs(r.data) }).catch(() => {})
     return () => { active = false }
   }, [addToast])
 
   if (units === null) return <Loading />
   const done = units.filter((u) => u.qr_token).length
+  const withoutUnits = items.filter((i) => !units.some((u) => u.item_id === i.id))
   const sorted = [...units].sort((a, b) => Number(Boolean(a.qr_token)) - Number(Boolean(b.qr_token)) || a.id - b.id)
 
   return (
@@ -164,7 +232,7 @@ export default function QrTokens() {
         <h1 style={st.h1}>QR stickers</h1>
         <p style={st.lead}>
           Link each board's sticker to its unit: click <b>Scan</b> and hold the sticker to the webcam.
-          Students then scan the same sticker in the app to borrow.
+          Students then scan the same sticker in the app to borrow. Kits have no sticker: students pick them from a list.
         </p>
       </div>
 
@@ -174,6 +242,8 @@ export default function QrTokens() {
           <div style={{ ...progress.bar, width: `${units.length ? (100 * done) / units.length : 0}%` }} />
         </div>
       </div>
+
+      <ItemsWithoutUnits items={withoutUnits} labs={labs} onAdded={fetchData} />
 
       {units.length === 0 ? <p style={st.empty}>No units yet. Add them on the Inventory page.</p> : (
         <div style={st.tableCard}>

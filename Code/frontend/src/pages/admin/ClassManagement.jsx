@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
-import { getClassesApi, getClassStudentsApi, createClassApi, updateClassApi, deleteClassApi, getCoursesApi, getTeachersApi } from '../../api/admin.api.js'
+import { getClassesApi, getClassStudentsApi, createClassApi, updateClassApi, deleteClassApi, getCoursesApi, getTeachersApi,
+  getAccountsApi, enrolStudentApi, unenrolStudentApi } from '../../api/admin.api.js'
+import { sessionText } from '../../utils/classLabel.js'
 import { useToast } from '../../components/Toast.jsx'
 import Pagination from '../../components/Pagination.jsx'
 import Loading from '../../components/Loading.jsx'
@@ -16,6 +18,8 @@ export default function ClassManagement() {
   const [loading, setLoading] = useState(true)
   const [selectedClass, setSelectedClass] = useState(null)
   const [students, setStudents] = useState([])
+  const [studentAccounts, setStudentAccounts] = useState([])
+  const [newStudent, setNewStudent] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [editId, setEditId] = useState(null)
   const [form, setForm] = useState({ course_id: '', day_of_week: 1, start_time: '', end_time: '', teacher_id: '' })
@@ -40,9 +44,36 @@ export default function ClassManagement() {
 
   const viewStudents = async (cls) => {
     setSelectedClass(cls)
+    setNewStudent('')
+    setStudents([])
+    getAccountsApi().then(r => setStudentAccounts(r.data.filter(a => a.role === 'student'))).catch(() => {})
     try {
       const res = await getClassStudentsApi(cls.id)
       setStudents(res.data)
+    } catch (e) { addToast(e.message, 'error') }
+  }
+
+  const reloadStudents = async (cls) => {
+    const res = await getClassStudentsApi(cls.id)
+    setStudents(res.data)
+  }
+
+  const addStudent = async () => {
+    const id = newStudent.trim()
+    if (!id) return
+    try {
+      const res = await enrolStudentApi(selectedClass.id, id)
+      addToast(res.message, 'success')
+      setNewStudent('')
+      await reloadStudents(selectedClass)
+    } catch (e) { addToast(e.message, 'error') }
+  }
+
+  const removeStudent = async (userId) => {
+    try {
+      const res = await unenrolStudentApi(selectedClass.id, userId)
+      addToast(res.message, 'success')
+      await reloadStudents(selectedClass)
     } catch (e) { addToast(e.message, 'error') }
   }
 
@@ -140,9 +171,30 @@ export default function ClassManagement() {
         <div style={overlayStyle} onClick={() => setSelectedClass(null)}>
           <div style={modalStyle} onClick={e => e.stopPropagation()}>
             <h3 style={modalTitle}>Students in {selectedClass.course_name}</h3>
-            <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '16px' }}>
-              Class ID: #{selectedClass.id}
+            <p style={{ fontSize: '14px', color: '#111', fontWeight: 700, margin: '0 0 4px' }}>
+              {sessionText(selectedClass)}
             </p>
+            <p style={{ fontSize: '13px', color: '#6b7280', marginTop: 0, marginBottom: '16px' }}>
+              Teacher {selectedClass.teacher_id || 'none'} · Class ID #{selectedClass.id}
+            </p>
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+              <input
+                list="class-student-options"
+                placeholder="Student ID to add, e.g. SWH00123"
+                value={newStudent}
+                onChange={e => setNewStudent(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') addStudent() }}
+                style={{ ...inputStyle, flex: 1 }}
+              />
+              <datalist id="class-student-options">
+                {studentAccounts
+                  .filter(a => !students.some(s => s.user_id === a.id))
+                  .map(a => <option key={a.id} value={a.id} />)}
+              </datalist>
+              <button onClick={addStudent} style={{ ...primaryBtn, opacity: newStudent.trim() ? 1 : 0.5 }} disabled={!newStudent.trim()}>
+                Add
+              </button>
+            </div>
             {students.length === 0 ? (
               <p style={{ color: '#9ca3af', textAlign: 'center', padding: '24px 0' }}>No students enrolled.</p>
             ) : (
@@ -151,14 +203,26 @@ export default function ClassManagement() {
                   <thead>
                     <tr style={{ backgroundColor: '#f9fafb' }}>
                       <th style={thStyle}>User ID</th>
+                      <th style={thStyle}>Added by</th>
                       <th style={thStyle}>Joined</th>
+                      <th style={thStyle}></th>
                     </tr>
                   </thead>
                   <tbody>
                     {students.map(s => (
                       <tr key={s.user_id}>
-                        <td style={tdStyle}>{s.user_id}</td>
-                        <td style={tdStyle}>{new Date(s.created_at).toLocaleDateString()}</td>
+                        <td style={{ ...tdStyle, fontWeight: 600, color: '#111' }}>{s.user_id}</td>
+                        <td style={tdStyle}>{s.added_by_admin ? 'Admin' : 'School directory'}</td>
+                        <td style={tdStyle}>
+                          {s.created_at
+                            ? new Date(s.created_at).toLocaleDateString()
+                            : <span style={{ color: '#9ca3af' }}>not logged in yet</span>}
+                        </td>
+                        <td style={tdStyle}>
+                          {s.added_by_admin
+                            ? <button onClick={() => removeStudent(s.user_id)} style={dangerBtn}>Remove</button>
+                            : null}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -256,7 +320,7 @@ const overlayStyle = {
   background: 'rgba(0,0,0,0.65)', zIndex: 1000, padding: '24px',
 }
 const modalStyle = {
-  maxWidth: '480px', width: '100%',
+  maxWidth: '560px', width: '100%',
   backgroundColor: '#fff', borderRadius: '20px',
   padding: '32px',
   boxShadow: '0 24px 64px rgba(0,0,0,0.2)',

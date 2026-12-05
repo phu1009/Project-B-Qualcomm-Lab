@@ -40,11 +40,14 @@ const borrowKit = async (counts) => {
 describe('pending returns for the admin', () => {
   test('flagged returns come first, with checkout and return kit counts side by side', async () => {
     const kitLoan = await borrowKit({ empty: 1, sensor: 4, two: 1 });
-    model.kit = () => kitResult({ empty: 3, sensor: 2, two: 1 });
+    model.kit = () => kitResult({ empty: 0, sensor: 5, two: 1 });   // an extra piece: passes
     const back = await app.request('POST', '/api/reservations/scan-frame/kit',
       { purpose: 'return', reservation_id: kitLoan.id, image_b64: JPEG_B64, persist_scan: true }, cookies.s1);
-    await app.request('PATCH', `/api/reservations/${kitLoan.id}/return`,
+    const closed = await app.request('PATCH', `/api/reservations/${kitLoan.id}/return`,
       { kit_scan_id: back.body.data.kit_scan_id }, cookies.s1);
+    assert.equal(closed.status, 200, JSON.stringify(closed.body));
+    // New returns are never flagged; one from before that rule still is.
+    await q("UPDATE reservations SET return_flag = 'count_mismatch' WHERE id = $1", [kitLoan.id]);
 
     // An unflagged return, closed earlier, to check the ordering.
     const [{ id: plain }] = await q(
@@ -60,7 +63,7 @@ describe('pending returns for the admin', () => {
       [row.checkout_empty, row.checkout_sensor, row.checkout_two_sensor],
       [1, 4, 1],
     );
-    assert.deepEqual([row.return_empty, row.return_sensor, row.return_two_sensor], [3, 2, 1]);
+    assert.deepEqual([row.return_empty, row.return_sensor, row.return_two_sensor], [0, 5, 1]);
     assert.equal(res.body.data[1].return_flag, null);
     assert.equal(res.body.data[1].checkout_empty, null, 'single items have no kit counts');
   });
@@ -85,6 +88,16 @@ describe('QR token registration support', () => {
       { qr: TOKENS.uno }, cookies.admin);
     assert.equal(dup.status, 409);
     assert.match(dup.body.message, /already registered/);
+  });
+});
+
+describe('lab checklist', () => {
+  test('each unit carries its item and lab id (the page builds ITM-xxx-UNT-yyy from them)', async () => {
+    const res = await admin('/api/admin/labs/1/checklist');
+    assert.equal(res.status, 200);
+    const unit = res.body.data.find((u) => u.id === UNITS.untagged);
+    assert.deepEqual([unit.item_id, unit.lab_id, unit.item_name], [1, 1, 'Arduino-UNO-R3']);
+    assert.ok(res.body.data.every((u) => Number.isInteger(u.item_id)));
   });
 });
 

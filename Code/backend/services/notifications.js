@@ -8,7 +8,7 @@ import { labTimeZone } from './borrowRules.js';
 export const NOTIFICATION_TYPES = new Set([
   // the user's own
   'borrowed', 'returned', 'attendance_recorded', 'overdue', 'due_soon', 'class_soon',
-  'item_available', 'request_approved', 'request_denied', 'return_resolved',
+  'item_available', 'request_approved', 'request_denied', 'return_resolved', 'class_enrolled',
   // a teacher's students
   'student_borrowed', 'student_returned', 'student_overdue',
   // admin

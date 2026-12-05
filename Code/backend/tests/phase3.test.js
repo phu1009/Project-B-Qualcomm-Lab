@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import bcrypt from 'bcrypt';
 import {
   createTestDatabase, seed, startFakeModel, startApp, PASSWORD,
-  TOKENS, UNITS, link, JPEG_B64, singleResult, det,
+  TOKENS, UNITS, link, JPEG_B64, singleResult, det, returnScan,
 } from './helpers/testEnv.js';
 
 let model;
@@ -68,7 +68,6 @@ describe('free teachers', () => {
     assert.deepEqual(res.body.data, [
       { id: 'teacher2', has_account: true },
       { id: 'teacher3', has_account: false },
-      { id: 't1', has_account: true }, // a teacher account outside the directory counts too
     ]);
   });
 });
@@ -255,7 +254,9 @@ describe('watch list', () => {
       { qr_text: link(TOKENS.uno), single_scan_id: scan.body.data.single_scan_id }, cookies.s1);
     assert.equal(loan.status, 201);
     assert.equal((await watch('s2', 1)).status, 201);
-    await app.request('PATCH', `/api/reservations/${loan.body.data.id}/return`, { qr_text: link(TOKENS.uno) }, cookies.s1);
+    const scanId = await returnScan(app, model, cookies.s1, loan.body.data.id, link(TOKENS.uno));
+    await app.request('PATCH', `/api/reservations/${loan.body.data.id}/return`,
+      { qr_text: link(TOKENS.uno), single_scan_id: scanId }, cookies.s1);
     assert.equal((await notes('s2', 'item_available')).length, 0, 'not before the admin check');
     await app.request('PATCH', `/api/admin/reservations/${loan.body.data.id}/verify`, {}, cookies.admin);
     assert.equal((await notes('s2', 'item_available')).length, 1);

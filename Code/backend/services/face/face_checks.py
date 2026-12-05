@@ -6,11 +6,23 @@ least FACE_MIN_SIZE_PX wide and tall, and (when anti-spoofing is on) judged real
 """
 from typing import Any, Optional
 
+
+def combine_spoof(fasnet_real: bool, *, frontal: bool = True) -> bool:
+    """The anti-spoofing gate: MiniFASNet's verdict on the straight frame only.
+
+    Measured with the demo's phone camera (docs/anti-spoofing-decisions.docx):
+    MiniFASNet judged every straight real frame correctly, but on turned heads it
+    called real faces fake (P(fake) up to 0.97, photos 0.97-1.00), so turned frames
+    are covered by the pose, same-person and QR checks instead. anti-spoof-mn3 is
+    logged only: compression drove its score to ~0 for photos too, and it missed
+    a photo outright."""
+    return fasnet_real if frontal else True
+
 MESSAGES = {
     "no_face": "No face found. Look straight at the camera in good light.",
     "multiple_faces": "More than one face is in view. Only one person at a time, please.",
     "face_too_small": "Your face is too small in the picture. Move closer to the camera.",
-    "spoof": "This looks like a photo or a screen. Please use your real face.",
+    "spoof": "This looks like a photo or a screen. If you wear glasses, take them off and try again.",
 }
 
 
@@ -32,6 +44,8 @@ def evaluate_faces(
         "face_size": None,
         "is_real": None,
         "antispoof_score": None,
+        "mn3_spoof": None,
+        "fasnet_real": None,
     }
 
     def fail(reason: str) -> dict[str, Any]:
@@ -55,6 +69,8 @@ def evaluate_faces(
         result["is_real"] = is_real
         score = face.get("antispoof_score")
         result["antispoof_score"] = None if score is None else float(score)
+        result["mn3_spoof"] = face.get("mn3_spoof")
+        result["fasnet_real"] = face.get("fasnet_real")
         # A missing verdict counts as a failure: never pass an unchecked image.
         if is_real is not True:
             return fail("spoof")

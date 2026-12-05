@@ -17,6 +17,7 @@
     "migrate": "node scripts/migrate.js",
     "test": "node --test --test-concurrency=1 \"tests/**/*.test.js\"",
     "seed:demo": "node scripts/seedDemo.js",
+    "reset:demo": "node scripts/resetDemo.js",
     "set-ip": "node scripts/setDemoIp.js"
   }
 }

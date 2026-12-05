@@ -1,7 +1,7 @@
 """Run: C:\\venvs\\.venv\\Scripts\\python.exe -m unittest test_face_checks (from this folder)."""
 import unittest
 
-from face_checks import evaluate_faces
+from face_checks import combine_spoof, evaluate_faces
 
 RULES = dict(min_size_px=112, min_confidence=0.9, anti_spoofing=True)
 
@@ -40,6 +40,12 @@ class EvaluateFacesTest(unittest.TestCase):
     def test_anti_spoofing_off_ignores_verdict(self):
         rules = {**RULES, "anti_spoofing": False}
         self.assertTrue(evaluate_faces([face(is_real=False)], **rules)["ok"])
+
+    def test_minifasnet_decides_on_the_straight_frame_only(self):
+        self.assertTrue(combine_spoof(True))
+        self.assertFalse(combine_spoof(False), "straight frame judged fake")
+        self.assertTrue(combine_spoof(False, frontal=False), "turned frames are not judged by it")
+        self.assertTrue(combine_spoof(True, frontal=False))
 
     def test_messages_are_user_facing(self):
         result = evaluate_faces([], **RULES)

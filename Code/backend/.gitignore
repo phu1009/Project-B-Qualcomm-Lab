@@ -36,3 +36,4 @@ storage/
 services/face/scan_weights/*.pt
 services/face/scan_weights/*.coco.json
 services/face/scan_tests/
+services/face/face_weights/*.onnx

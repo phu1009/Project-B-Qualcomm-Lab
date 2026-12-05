@@ -75,6 +75,8 @@ export const migrateUp = async (client, { log = console.log } = {}) => {
   await ensureTable(client);
   const done = await applied(client);
   for (const migration of listMigrations()) {
+    // Already applied, or a second file with the same number (e.g. a stale draft left
+    // in the folder): the first one wins.
     if (done.has(migration.version)) continue;
     const sql = fs.readFileSync(migration.upPath, 'utf8');
     if (/^\s*BEGIN\s*;/im.test(sql))
@@ -83,6 +85,7 @@ export const migrateUp = async (client, { log = console.log } = {}) => {
       'INSERT INTO schema_migrations (version, name) VALUES ($1, $2)',
       [migration.version, migration.name],
     ));
+    done.add(migration.version);
     log(`applied ${migration.name}`);
   }
 };

@@ -8,6 +8,8 @@ import { requireBorrowBasis }                     from './borrowRules.js';
 import { adminIds, formatLabTime, notify }        from './notifications.js';
 import { notifyWatchers }                         from './watchService.js';
 import { callKitModel, callSingleModel }          from './scanModelClient.js';
+import { hasReturnPhoto, saveReturnPhoto }        from './returnPhotos.js';
+import { writeCheckoutPhoto, removeCheckoutPhotos } from './checkoutPhotos.js';
 import { evaluateSingle, isKitBorrowable,
          kitReturnFlag, singleReturnFlag }        from './scanRules.js';
 
@@ -19,9 +21,6 @@ const singleThreshold = () => {
     throw new AppError('SINGLE_SCAN_CONFIDENCE_THRESHOLD must be between 0 and 1', 500);
   return value;
 };
-// Kit boxes will carry QR stickers; until they do, a student picks the kit unit from
-// the list. Set KIT_QR_REQUIRED=true once every kit box has a registered sticker.
-export const kitQrRequired = () => process.env.KIT_QR_REQUIRED === 'true';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const requireToken = (qr_text) => {
@@ -66,13 +65,16 @@ const findUnitById = async (db, id, { lock = false } = {}) => {
   return rows[0];
 };
 
-// Checkout identifies the unit by its QR sticker. Kits may instead be picked by unit
-// id while KIT_QR_REQUIRED is off.
+// Checkout: a single item by its QR sticker; a kit (no QR sticker) picked from the
+// list by its unit id.
 const findCheckoutUnit = async (db, { qr_text, kit_unit_id }, { lock = false } = {}) => {
-  if (qr_text !== undefined && qr_text !== null)
-    return findUnitByToken(db, requireToken(qr_text), { lock });
+  if (qr_text !== undefined && qr_text !== null) {
+    const unit = await findUnitByToken(db, requireToken(qr_text), { lock });
+    if (unit.kit_type_id !== null)
+      throw new AppError('Kits have no QR code: pick the kit from the list', 400);
+    return unit;
+  }
   if (kit_unit_id !== undefined && kit_unit_id !== null) {
-    if (kitQrRequired()) throw new AppError('Scan the QR code on the kit box', 400);
     const unit = await findUnitById(db, positiveId(kit_unit_id, 'kit_unit_id'), { lock });
     if (unit.kit_type_id === null)
       throw new AppError('This unit is a single item; scan its QR code instead', 400);
@@ -88,14 +90,29 @@ const assertKitConfigured = (unit) => {
 
 const purgeExpiredScans = async () => {
   // Unredeemed scans are only useful for 15 minutes; keep a day for debugging.
-  await pool.query(
+  const { rows: kits } = await pool.query(
     `DELETE FROM kit_scans
-      WHERE reservation_id IS NULL AND expires_at < NOW() - INTERVAL '1 day'`,
+      WHERE reservation_id IS NULL AND expires_at < NOW() - INTERVAL '1 day'
+      RETURNING photo_file`,
   );
-  await pool.query(
+  const { rows: singles } = await pool.query(
     `DELETE FROM single_item_scans
-      WHERE reservation_id IS NULL AND expires_at < NOW() - INTERVAL '1 day'`,
+      WHERE reservation_id IS NULL AND expires_at < NOW() - INTERVAL '1 day'
+      RETURNING photo_file`,
   );
+  await removeCheckoutPhotos([...kits, ...singles].map((row) => row.photo_file));
+};
+
+// A passing checkout scan keeps its frame for the admin (see checkoutPhotos.js):
+// the file is written first, and removed again if the scan row is not.
+const withCheckoutPhoto = async (purpose, imageB64, insert) => {
+  const photoFile = purpose === 'checkout' ? await writeCheckoutPhoto(imageB64) : null;
+  try {
+    return await insert(photoFile);
+  } catch (error) {
+    await removeCheckoutPhotos([photoFile]);
+    throw error;
+  }
 };
 
 // Resolves the unit a scan frame is about. Checkout: by QR (or picked kit unit id) and
@@ -164,7 +181,7 @@ export const getAvailableKits = async () => {
      WHERE iu.status IN ('Available', 'Needs Checking')
      ORDER BY i.name, iu.id`,
   );
-  return { kits: rows, kit_qr_required: kitQrRequired() };
+  return rows;
 };
 
 export const resolveUnit = async ({ qr_text }) => {
@@ -184,6 +201,7 @@ export const verifyKitFrame = async (body, user_id) => {
   if (unit.kit_type_id === null)
     throw new AppError('This QR code identifies a single item, not a kit', 400);
   const persist = body.persist_scan === true;
+  if (purpose === 'return') await saveReturnPhoto(reservationId, body.image_b64, { official: persist });
 
   const result = await callKitModel(unit.slot_count, body.image_b64, { official: persist });
 
@@ -197,23 +215,23 @@ export const verifyKitFrame = async (body, user_id) => {
   }
 
   let kitScanId = null;
-  // Checkout keeps only borrowable scans; return keeps every official scan so a
-  // flagged return carries its evidence.
-  if (persist && (purpose === 'return' || confirmable)) {
-    const { rows } = await pool.query(
+  // Only a scan that passed is kept: borrowing or returning needs one.
+  if (persist && confirmable) {
+    const { rows } = await withCheckoutPhoto(purpose, body.image_b64, (photoFile) => pool.query(
       `INSERT INTO kit_scans (
          kit_unit_id, user_id, purpose, empty_count, sensor_count, two_sensor_count,
-         expected_slots, status, confidence, confidence_threshold, model_version, expires_at
+         expected_slots, status, confidence, confidence_threshold, model_version, expires_at,
+         photo_file
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW() + ${SCAN_TTL})
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW() + ${SCAN_TTL}, $12)
        RETURNING id`,
       [
         unit.item_unit_id, user_id, purpose,
         result.empty_count, result.sensor_count, result.two_sensor_count,
         result.expected_slots, result.status, result.confidence,
-        result.confidence_threshold, result.model_version,
+        result.confidence_threshold, result.model_version, photoFile,
       ],
-    );
+    ));
     kitScanId = rows[0].id;
     await purgeExpiredScans();
   }
@@ -230,10 +248,11 @@ export const verifyKitFrame = async (body, user_id) => {
 };
 
 export const verifySingleFrame = async (body, user_id) => {
-  const { unit, purpose } = await loadScanTarget(body, user_id, 'single');
+  const { unit, purpose, reservationId } = await loadScanTarget(body, user_id, 'single');
   if (unit.kit_type_id !== null)
     throw new AppError('This QR code identifies a kit, not a single item', 400);
   const persist = body.persist_scan === true;
+  if (purpose === 'return') await saveReturnPhoto(reservationId, body.image_b64, { official: persist });
   const threshold = singleThreshold();
 
   const model = await callSingleModel(body.image_b64, { official: persist });
@@ -248,22 +267,23 @@ export const verifySingleFrame = async (body, user_id) => {
   const confirmable = evaluation.status === 'success';
 
   let singleScanId = null;
-  if (persist && (purpose === 'return' || confirmable)) {
-    const { rows } = await pool.query(
+  if (persist && confirmable) {
+    const { rows } = await withCheckoutPhoto(purpose, body.image_b64, (photoFile) => pool.query(
       `INSERT INTO single_item_scans (
          item_unit_id, user_id, purpose, status, detected_item_class, detected_item_id,
-         item_confidence, qr_confidence, confidence_threshold, model_version, expires_at
+         item_confidence, qr_confidence, confidence_threshold, model_version, expires_at,
+         photo_file
        )
        VALUES ($1, $2, $3, $4, $5::text,
                (SELECT id FROM items WHERE name = $5::text),
-               $6, $7, $8, $9, NOW() + ${SCAN_TTL})
+               $6, $7, $8, $9, NOW() + ${SCAN_TTL}, $10)
        RETURNING id`,
       [
         unit.item_unit_id, user_id, purpose, evaluation.status,
         evaluation.detected_item_class, evaluation.item_confidence,
-        evaluation.qr_confidence, threshold, model.model_version,
+        evaluation.qr_confidence, threshold, model.model_version, photoFile,
       ],
-    );
+    ));
     singleScanId = rows[0].id;
     await purgeExpiredScans();
   }
@@ -457,6 +477,8 @@ export const returnItem = async (
     );
     const reservation = reservationRows[0];
     if (!reservation) throw new AppError('You have no open loan with this id', 404);
+    if (kitScanId === null && singleScanId === null)
+      throw new AppError('Scan the item to return it', 400);
 
     const { rows: unitRows } = await client.query(
       `SELECT ${UNIT_COLUMNS} ${UNIT_FROM} WHERE iu.id = $1 FOR UPDATE OF iu`,
@@ -469,11 +491,15 @@ export const returnItem = async (
       throw new AppError('A single-item scan cannot be used to return a kit', 400);
     if (!isKit && kitScanId !== null)
       throw new AppError('A kit scan cannot be used to return a single item', 400);
+    // The admin checks the return from the photo taken while scanning it.
+    if (!(await hasReturnPhoto(client, reservation.id)))
+      throw new AppError('Scan the item first: the lab admin needs a photo of what you returned', 409);
 
-    let returnFlag = 'scan_unavailable';
-    let scanTable = null;
-    let scanId = null;
-    if (isKit && kitScanId !== null) {
+    // A return needs a scan that passed (the app offers no way around it).
+    let returnFlag;
+    let scanTable;
+    let scanId;
+    if (isKit) {
       const { rows } = await client.query(
         `SELECT id, status, empty_count, two_sensor_count FROM kit_scans
           WHERE id = $1 AND kit_unit_id = $2 AND user_id = $3 AND purpose = 'return'
@@ -485,7 +511,7 @@ export const returnItem = async (
       returnFlag = kitReturnFlag(rows[0], await checkoutKitCounts(client, reservation.id));
       scanTable = 'kit_scans';
       scanId = rows[0].id;
-    } else if (!isKit && singleScanId !== null) {
+    } else {
       const { rows } = await client.query(
         `SELECT id, status FROM single_item_scans
           WHERE id = $1 AND item_unit_id = $2 AND user_id = $3 AND purpose = 'return'
@@ -498,6 +524,8 @@ export const returnItem = async (
       scanTable = 'single_item_scans';
       scanId = rows[0].id;
     }
+    if (returnFlag !== null)
+      throw new AppError(`The return scan did not pass (${FLAG_TEXT[returnFlag]}); scan again`, 409);
 
     const { rows: closed } = await client.query(
       `UPDATE reservations
@@ -506,12 +534,10 @@ export const returnItem = async (
         RETURNING *`,
       [reservation.id, returnFlag],
     );
-    if (scanTable) {
-      await client.query(
-        `UPDATE ${scanTable} SET reservation_id = $1, confirmed_at = NOW() WHERE id = $2`,
-        [reservation.id, scanId],
-      );
-    }
+    await client.query(
+      `UPDATE ${scanTable} SET reservation_id = $1, confirmed_at = NOW() WHERE id = $2`,
+      [reservation.id, scanId],
+    );
     // The admin verifies condition before the unit goes back to Available.
     await client.query(
       `UPDATE item_units SET status = 'Needs Checking' WHERE id = $1`,
@@ -540,6 +566,9 @@ export const registerUnitQrToken = async (itemUnitId, { qr }) => {
     if (!token)
       throw new AppError('qr must be a q.me-qr.com link, an 8-character token, or null', 400);
   }
+  const unit = await findUnitById(pool, id);
+  if (unit.kit_type_id !== null && token !== null)
+    throw new AppError('Kits have no QR sticker: students pick them from the list', 400);
   try {
     const { rows } = await pool.query(
       `UPDATE item_units SET qr_token = $1 WHERE id = $2 RETURNING id, item_id, status, qr_token`,

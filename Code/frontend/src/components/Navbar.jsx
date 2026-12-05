@@ -53,12 +53,12 @@ export default function Navbar() {
       ? [
           { to: '/admin/dashboard',    label: 'Dashboard',    icon: <TbLayoutDashboard size={20} />, end: false },
           { to: '/admin/classes',      label: 'Classes',      icon: <TbUsers size={20} />,           end: false },
-          { to: '/admin/accounts',     label: 'Accounts',     icon: <TbUserPlus size={20} />,        end: false },
           { to: '/admin/inventory',    label: 'Inventory',    icon: <TbPackage size={20} />,         end: false },
           { to: '/admin/reservations', label: 'Reservations', icon: <TbClipboardList size={20} />,  end: false },
           { to: '/admin/returns',      label: 'Returns',      icon: <TbArrowBackUp size={20} />,     end: false },
           { to: '/admin/requests',     label: 'Requests',     icon: <TbFileCheck size={20} />,       end: false },
           { to: '/admin/qr-tokens',    label: 'QR stickers',  icon: <TbQrcode size={20} />,          end: false },
+          { to: '/admin/accounts',     label: 'Accounts',     icon: <TbUserPlus size={20} />,        end: false },
           { to: '/admin/faces',        label: 'Faces',        icon: <TbFaceId size={20} />,          end: false },
           { to: '/admin/notifications', label: unread > 0 ? `Notifications (${unread})` : 'Notifications', icon: <TbBell size={20} />, end: false, badge: unread },
           { to: '/admin/checklist',    label: 'Checklist',    icon: <TbChecklist size={20} />,      end: false },
