@@ -78,10 +78,10 @@ optional note.
 
 | Requester | Type | Extra input | Must approve | Also told |
 |---|---|---|---|---|
-| Student | `lab_usage` | `lab_id`, `chosen_teacher_id` (a teacher with no class then: `GET /api/requests/free-teachers` lists every teacher, free first; `busy` / never-logged-in ones are greyed out) | that teacher, then admin | |
+| Student | `lab_usage` | `lab_id` (no teacher involved) | admin | |
 | Student | borrow `personal` | `item_id`, https **YouTube** link, **PDF** literature review (`POST /api/requests/attachments`, max `REQUEST_PDF_MAX_MB`, 5–10) | admin | |
 | Student | borrow `coursework` | `item_id`, `timetable_id` (one of their classes) | that class's teacher, then admin | |
-| Student | borrow `extracurricular` | `item_id` (no teacher involved) | admin | |
+| Student | borrow `extracurricular` | `item_id`, `chosen_teacher_id` (supervisor) | admin | the teacher |
 | Teacher | `lab_usage` / borrow | `lab_id` or `item_id` | admin | |
 
 - Approvers: teachers in the app (**To approve**: `GET /api/requests/to-approve`), the admin in

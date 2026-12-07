@@ -1,10 +1,10 @@
 // Lab-usage and out-of-schedule borrow requests, and their approvals.
 //
-//   requester  kind / type                  must approve
-//   student    lab_usage                    chosen free teacher AND admin
+//   requester  kind / type                  must approve                     also told
+//   student    lab_usage                    admin   (no teacher involved)
 //   student    borrow personal              admin   (YouTube link + PDF)
 //   student    borrow coursework            that class's teacher AND admin
-//   student    borrow extracurricular       admin   (no teacher involved)
+//   student    borrow extracurricular       admin                            chosen teacher
 //   teacher    lab_usage / borrow teacher   admin
 //
 // Denying needs a reason and ends the request. When every step is approved, a
@@ -12,7 +12,6 @@
 // requester is notified; makeReservation then accepts borrows inside it.
 import { pool } from '../config/db.js';
 import { AppError } from '../utils/AppError.js';
-import { labTimeZone } from './borrowRules.js';
 import { listTeachers } from './people.js';
 import { adminIds, formatLabTime, notify } from './notifications.js';
 
@@ -57,44 +56,6 @@ const parseWindow = (starts_at, ends_at) => {
   return { starts, ends };
 };
 
-// ── Free teachers ────────────────────────────────────────────────────────────
-// Every teacher (directory or admin-made), with busy = a class slot overlaps
-// [starts, ends) in lab time, and has_account = has logged in (or was made by the admin).
-const teacherAvailability = async (db, starts, ends) => {
-  const { rows } = await db.query(
-    `WITH days AS (
-       SELECT d::date AS day
-         FROM generate_series(($1::timestamptz AT TIME ZONE $3)::date,
-                              ($2::timestamptz AT TIME ZONE $3)::date, INTERVAL '1 day') d
-     )
-     SELECT DISTINCT t.teacher_id
-       FROM timetable t
-       JOIN days ON EXTRACT(DOW FROM days.day) = t.day_of_week
-      WHERE t.teacher_id IS NOT NULL
-        AND ((days.day + t.start_time) AT TIME ZONE $3) < $2::timestamptz
-        AND ((days.day + t.end_time)   AT TIME ZONE $3) > $1::timestamptz`,
-    [starts, ends, labTimeZone()],
-  );
-  const busy = new Set(rows.map((row) => row.teacher_id));
-  const teachers = await listTeachers(db);
-  const { rows: accounts } = await db.query(
-    'SELECT id FROM users WHERE id = ANY($1::varchar[])', [teachers.map((t) => t.id)],
-  );
-  const hasAccount = new Set(accounts.map((row) => row.id));
-  // A teacher who has never logged in cannot approve yet.
-  return teachers.map((t) => ({ id: t.id, has_account: hasAccount.has(t.id), busy: busy.has(t.id) }));
-};
-
-export const findFreeTeachers = async (db, starts, ends) =>
-  (await teacherAvailability(db, starts, ends)).filter((t) => !t.busy);
-
-// For the form: free teachers first, then busy ones (shown greyed out with the reason).
-export const listFreeTeachers = async ({ starts_at, ends_at }) => {
-  const { starts, ends } = parseWindow(starts_at, ends_at);
-  const all = await teacherAvailability(pool, starts, ends);
-  return [...all.filter((t) => !t.busy), ...all.filter((t) => t.busy)];
-};
-
 // ── Creating ─────────────────────────────────────────────────────────────────
 const requireRow = async (db, sql, params, message) => {
   const { rows } = await db.query(sql, params);
@@ -119,22 +80,13 @@ const planRequest = async (db, user, body, starts, ends) => {
   const plan = {
     kind, borrowType: null, itemId: null, labId: null, timetableId: null,
     chosenTeacherId: null, videoUrl: null, attachmentId: null,
-    steps: [],
+    steps: [], fyi: [],
   };
 
   if (kind === 'lab_usage') {
     plan.labId = positiveId(body.lab_id, 'lab_id');
     await requireRow(db, 'SELECT id FROM labs WHERE id = $1', [plan.labId], 'Unknown lab');
-    if (role === 'student') {
-      const teacherId = String(body.chosen_teacher_id ?? '');
-      const free = await findFreeTeachers(db, starts, ends);
-      const pick = free.find((t) => t.id === teacherId);
-      if (!pick) throw new AppError('That teacher has a class at that time (or is unknown); pick a free one', 400);
-      if (!pick.has_account)
-        throw new AppError('That teacher has not logged in yet, so cannot approve; pick another', 400);
-      plan.chosenTeacherId = teacherId;
-      plan.steps.push({ role: 'teacher', approverId: teacherId });
-    }
+    // Reserving the lab itself: the lab admin alone decides, for students and teachers.
     plan.steps.push({ role: 'admin', approverId: null });
     return plan;
   }
@@ -167,8 +119,13 @@ const planRequest = async (db, user, body, starts, ends) => {
     const { rows } = await db.query('SELECT 1 FROM users WHERE id = $1', [cls.teacher_id]);
     if (!rows[0]) throw new AppError("That class's teacher has not logged in yet, so cannot approve", 400);
     plan.steps.push({ role: 'teacher', approverId: cls.teacher_id });
+  } else {
+    const teacherId = String(body.chosen_teacher_id ?? '');
+    if (!(await listTeachers(db)).some((t) => t.id === teacherId))
+      throw new AppError('Pick the teacher supervising the activity', 400);
+    plan.chosenTeacherId = teacherId;
+    plan.fyi.push(teacherId);
   }
-  // extracurricular: only the admin decides; no supervising teacher.
   plan.steps.push({ role: 'admin', approverId: null });
   return plan;
 };
@@ -216,6 +173,10 @@ export const createRequest = async (user, body = {}) => {
     const teacherSteps = plan.steps.filter((s) => s.role === 'teacher').map((s) => s.approverId);
     await notify(client, teacherSteps, {
       type: 'new_request', title: `${user.id} asks to ${what}`, body: `${when}. Your approval is needed.`, data,
+    });
+    await notify(client, plan.fyi, {
+      type: 'new_request', title: `${user.id} plans to ${what} for an activity you supervise`,
+      body: `${when}. No action needed; the lab admin decides.`, data: { ...data, fyi: true },
     });
     await notify(client, await adminIds(client), {
       type: 'new_request', title: `New request: ${user.id} asks to ${what}`, body: when, data,
@@ -396,7 +357,7 @@ export const requestOptions = async (user) => {
         WHERE EXISTS (SELECT 1 FROM timetable_user tu WHERE tu.timetable_id = t.id AND tu.user_id = $1)
         ORDER BY t.day_of_week, t.start_time`, [user.id]),
   ]);
-  return { labs: labs.rows, items: items.rows, classes: classes.rows };
+  return { labs: labs.rows, items: items.rows, classes: classes.rows, teachers: await listTeachers() };
 };
 
 export const attachmentForDownload = async (user, requestId) => {

@@ -44,14 +44,8 @@ export interface RequestOptions {
   labs: { id: number; name: string | null }[];
   items: { id: number; name: string; kit_type_id: number | null }[];
   classes: { id: number; course_name: string; day_of_week: number; start_time: string; end_time: string; teacher_id: string | null }[];
+  teachers: { id: string }[];
   pdf_max_mb: number;
-}
-
-// Every teacher for the chosen window: free ones first.
-export interface FreeTeacher {
-  id: string;
-  has_account: boolean; // false: never logged in, so cannot approve yet
-  busy: boolean;        // has a class during the window
 }
 
 export interface NewRequest {
@@ -88,10 +82,6 @@ function page<T>(response: unknown, what: string): { data: T[]; total: number } 
 export const getRequestOptionsApi = async () =>
   data<RequestOptions>(await client.get('/api/requests/options'), 'request form data');
 
-export const getFreeTeachersApi = async (startsAt: string, endsAt: string) => {
-  const query = new URLSearchParams({ starts_at: startsAt, ends_at: endsAt });
-  return data<FreeTeacher[]>(await client.get(`/api/requests/free-teachers?${query}`), 'teacher list');
-};
 
 // Uploads the picked PDF and returns the attachment id to send with the request.
 export async function uploadPdfApi(asset: DocumentPickerAsset): Promise<string> {

@@ -100,7 +100,7 @@ describe('accounts made before created_by existed (migration 023)', () => {
     await addUser('SWH01234', 'student');
     await addUser('teacher1', 'teacher');
     await q(fs.readFileSync(MIGRATION_023, 'utf8'));
-    const rows = await q("SELECT id, created_by FROM users WHERE id IN ('JimmyLe', 'SWH01234', 'teacher1', 's1') ORDER BY id");
+    const rows = await q(`SELECT id, created_by FROM users WHERE id IN ('JimmyLe', 'SWH01234', 'teacher1', 's1') ORDER BY id COLLATE "C"`);
     assert.deepEqual(rows, [
       { id: 'JimmyLe', created_by: 'admin' },
       { id: 'SWH01234', created_by: 'admin' },

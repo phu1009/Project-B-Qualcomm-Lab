@@ -2,7 +2,7 @@ import express from 'express';
 import { requireRoles, paginate } from '../middleware/auth.js';
 import {
   createRequest, listMyRequests, listToApprove, getRequestDetail, decideRequest,
-  cancelRequest, listFreeTeachers, requestOptions, attachmentForDownload,
+  cancelRequest, requestOptions, attachmentForDownload,
 } from '../services/requestService.js';
 import { savePdf, readPdf, pdfMaxBytes, pdfMaxMb } from '../services/requestFiles.js';
 
@@ -14,15 +14,9 @@ const wrap = (fn) => async (req, res, next) => {
   try { await fn(req, res); } catch (err) { next(err); }
 };
 
-// Form data: labs, items, my classes (with their teacher); and the PDF size limit.
+// Form data: labs, items, my classes, directory teachers; and the PDF size limit.
 router.get('/options', requester, wrap(async (req, res) => {
   res.json({ data: { ...(await requestOptions(me(req))), pdf_max_mb: pdfMaxMb() } });
-}));
-
-// Every teacher for [starts_at, ends_at): free ones first, busy = has a class then.
-// ?starts_at=ISO&ends_at=ISO
-router.get('/free-teachers', anyone, wrap(async (req, res) => {
-  res.json({ data: await listFreeTeachers(req.query) });
 }));
 
 // Raw PDF body (Content-Type: application/pdf), up to REQUEST_PDF_MAX_MB (5–10 MB).

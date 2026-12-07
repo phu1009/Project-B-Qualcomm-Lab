@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { createTestDatabase, seed, startFakeModel, startApp, KIOSK_KEY } from './helpers/testEnv.js';
 import { upsertClassSlot } from '../services/classSync.js';
 import { resetDemoData } from '../scripts/resetDemo.js';
-import { labTimeZone } from '../services/borrowRules.js';
 
 let model;
 let app;
@@ -86,38 +85,30 @@ test('a new teacher can be picked as a class teacher', async () => {
   assert.equal(res.status, 200, JSON.stringify(res.body));
 });
 
-test('a new teacher can be picked in student requests and approves them', async () => {
+test('a new teacher can supervise extracurricular requests and approve coursework ones', async () => {
   assert.equal((await create({ id: 'newteacher', role: 'teacher', password: 'secret1' })).status, 201);
   const student = await app.login('s1');
+  const options = (await app.request('GET', '/api/requests/options', null, student)).body.data;
+  assert.ok(options.teachers.some((t) => t.id === 'newteacher'), 'extracurricular supervisor list');
   const at = (m) => new Date(Date.now() + m * 60_000).toISOString();
   const window = { starts_at: at(10), ends_at: at(130) };
-  const free = (await app.request('GET',
-    `/api/requests/free-teachers?starts_at=${encodeURIComponent(window.starts_at)}&ends_at=${encodeURIComponent(window.ends_at)}`,
-    null, student)).body.data;
-  assert.deepEqual(free.find((t) => t.id === 'newteacher'), { id: 'newteacher', has_account: true, busy: false });
 
-  const lab = await app.request('POST', '/api/requests',
-    { ...window, kind: 'lab_usage', lab_id: 1, chosen_teacher_id: 'newteacher' }, student);
-  assert.equal(lab.status, 201, JSON.stringify(lab.body));
+  const extra = await app.request('POST', '/api/requests',
+    { ...window, kind: 'borrow', borrow_type: 'extracurricular', item_id: 4, chosen_teacher_id: 'newteacher' }, student);
+  assert.equal(extra.status, 201, JSON.stringify(extra.body));
+  const [told] = await q("SELECT data FROM notifications WHERE user_id = 'newteacher' AND type = 'new_request'");
+  assert.equal(told.data.fyi, true, 'the supervisor is told');
 
+  // Made the teacher of s1's class, they approve s1's coursework request.
+  await q("UPDATE timetable SET teacher_id = 'newteacher' WHERE id = 1");
+  const course = await app.request('POST', '/api/requests',
+    { ...window, kind: 'borrow', borrow_type: 'coursework', item_id: 4, timetable_id: 1 }, student);
+  assert.equal(course.status, 201, JSON.stringify(course.body));
   const teacher = (await loginAs('newteacher', 'secret1')).headers.get('set-cookie').split(';')[0];
   const queue = (await app.request('GET', '/api/requests/to-approve', null, teacher)).body;
-  assert.equal(queue.total, 1);
-  assert.equal((await app.request('PATCH', `/api/requests/${queue.data[0].id}/decision`,
+  assert.deepEqual(queue.data.map((r) => r.id), [course.body.data.id]);
+  assert.equal((await app.request('PATCH', `/api/requests/${course.body.data.id}/decision`,
     { decision: 'approve' }, teacher)).status, 200);
-
-  // Made the teacher of a class running all day on the window's start day: busy then.
-  await q(`UPDATE timetable SET teacher_id = 'newteacher', start_time = '00:00', end_time = '23:59:59',
-             day_of_week = EXTRACT(DOW FROM ($1::timestamptz AT TIME ZONE $2))::int WHERE id = 1`,
-    [window.starts_at, labTimeZone()]);
-  const later = (await app.request('GET',
-    `/api/requests/free-teachers?starts_at=${encodeURIComponent(window.starts_at)}&ends_at=${encodeURIComponent(window.ends_at)}`,
-    null, student)).body.data;
-  assert.deepEqual(later.at(-1), { id: 'newteacher', has_account: true, busy: true }, 'busy ones are listed last');
-  const refused = await app.request('POST', '/api/requests',
-    { ...window, kind: 'lab_usage', lab_id: 1, chosen_teacher_id: 'newteacher' }, student);
-  assert.equal(refused.status, 400);
-  assert.match(refused.body.message, /has a class at that time/);
 });
 
 test('the list shows directory people and admin-made accounts', async () => {
