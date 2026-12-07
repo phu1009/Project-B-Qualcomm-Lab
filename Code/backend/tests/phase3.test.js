@@ -60,14 +60,15 @@ const borrowOther = async (who = 's1') => {
 
 // ── Free teachers ────────────────────────────────────────────────────────────
 describe('free teachers', () => {
-  test('teachers with a class in the window are left out; never-logged-in ones are marked', async () => {
+  test('free teachers come first; busy and never-logged-in ones are marked', async () => {
     const res = await app.request('GET',
       `/api/requests/free-teachers?starts_at=${encodeURIComponent(NOW_WINDOW.starts_at)}&ends_at=${encodeURIComponent(NOW_WINDOW.ends_at)}`,
       null, cookies.s1);
     assert.equal(res.status, 200);
     assert.deepEqual(res.body.data, [
-      { id: 'teacher2', has_account: true },
-      { id: 'teacher3', has_account: false },
+      { id: 'teacher2', has_account: true, busy: false },
+      { id: 'teacher3', has_account: false, busy: false },
+      { id: 'teacher1', has_account: true, busy: true },
     ]);
   });
 });

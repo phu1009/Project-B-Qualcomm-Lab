@@ -19,7 +19,8 @@ router.get('/options', requester, wrap(async (req, res) => {
   res.json({ data: { ...(await requestOptions(me(req))), pdf_max_mb: pdfMaxMb() } });
 }));
 
-// Teachers with no class in [starts_at, ends_at): ?starts_at=ISO&ends_at=ISO
+// Every teacher for [starts_at, ends_at): free ones first, busy = has a class then.
+// ?starts_at=ISO&ends_at=ISO
 router.get('/free-teachers', anyone, wrap(async (req, res) => {
   res.json({ data: await listFreeTeachers(req.query) });
 }));

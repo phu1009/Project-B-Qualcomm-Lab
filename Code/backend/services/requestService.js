@@ -58,8 +58,9 @@ const parseWindow = (starts_at, ends_at) => {
 };
 
 // ── Free teachers ────────────────────────────────────────────────────────────
-// Teachers (directory or admin-made) with no class slot overlapping [starts, ends) in lab time.
-export const findFreeTeachers = async (db, starts, ends) => {
+// Every teacher (directory or admin-made), with busy = a class slot overlaps
+// [starts, ends) in lab time, and has_account = has logged in (or was made by the admin).
+const teacherAvailability = async (db, starts, ends) => {
   const { rows } = await db.query(
     `WITH days AS (
        SELECT d::date AS day
@@ -80,15 +81,18 @@ export const findFreeTeachers = async (db, starts, ends) => {
     'SELECT id FROM users WHERE id = ANY($1::varchar[])', [teachers.map((t) => t.id)],
   );
   const hasAccount = new Set(accounts.map((row) => row.id));
-  return teachers
-    .filter((t) => !busy.has(t.id))
-    // A teacher who has never logged in cannot approve yet.
-    .map((t) => ({ id: t.id, has_account: hasAccount.has(t.id) }));
+  // A teacher who has never logged in cannot approve yet.
+  return teachers.map((t) => ({ id: t.id, has_account: hasAccount.has(t.id), busy: busy.has(t.id) }));
 };
 
+export const findFreeTeachers = async (db, starts, ends) =>
+  (await teacherAvailability(db, starts, ends)).filter((t) => !t.busy);
+
+// For the form: free teachers first, then busy ones (shown greyed out with the reason).
 export const listFreeTeachers = async ({ starts_at, ends_at }) => {
   const { starts, ends } = parseWindow(starts_at, ends_at);
-  return findFreeTeachers(pool, starts, ends);
+  const all = await teacherAvailability(pool, starts, ends);
+  return [...all.filter((t) => !t.busy), ...all.filter((t) => t.busy)];
 };
 
 // ── Creating ─────────────────────────────────────────────────────────────────
@@ -125,7 +129,7 @@ const planRequest = async (db, user, body, starts, ends) => {
       const teacherId = String(body.chosen_teacher_id ?? '');
       const free = await findFreeTeachers(db, starts, ends);
       const pick = free.find((t) => t.id === teacherId);
-      if (!pick) throw new AppError('Pick a teacher who has no class at that time', 400);
+      if (!pick) throw new AppError('That teacher has a class at that time (or is unknown); pick a free one', 400);
       if (!pick.has_account)
         throw new AppError('That teacher has not logged in yet, so cannot approve; pick another', 400);
       plan.chosenTeacherId = teacherId;

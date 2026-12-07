@@ -48,9 +48,11 @@ export interface RequestOptions {
   pdf_max_mb: number;
 }
 
+// Every teacher for the chosen window: free ones first.
 export interface FreeTeacher {
   id: string;
-  has_account: boolean;
+  has_account: boolean; // false: never logged in, so cannot approve yet
+  busy: boolean;        // has a class during the window
 }
 
 export interface NewRequest {

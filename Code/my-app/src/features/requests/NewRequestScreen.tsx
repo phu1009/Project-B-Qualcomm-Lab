@@ -68,7 +68,12 @@ export default function NewRequestScreen() {
   useEffect(() => {
     let active = true;
     getRequestOptionsApi()
-      .then((result) => { if (active) setOptions(result); })
+      .then((result) => {
+        if (!active) return;
+        setOptions(result);
+        // Not in any class: coursework is impossible, start on a reason that works.
+        if (result.classes.length === 0) setBorrowType('extracurricular');
+      })
       .catch((e) => { if (active) setLoadError(getErrorMessage(e, 'Could not load the form.')); });
     return () => { active = false; };
   }, []);
@@ -185,6 +190,13 @@ export default function NewRequestScreen() {
               <Chip label="Extracurricular" selected={borrowType === 'extracurricular'} onPress={() => { setBorrowType('extracurricular'); setTeacherId(null); }} />
               <Chip label="Personal project" selected={borrowType === 'personal'} onPress={() => { setBorrowType('personal'); setTeacherId(null); }} />
             </View>
+            <Text style={s.description}>
+              {borrowType === 'coursework'
+                ? 'The teacher of the class you pick approves, then the lab admin.'
+                : borrowType === 'extracurricular'
+                  ? 'You pick the supervising teacher (they are told); the lab admin approves.'
+                  : 'The lab admin approves.'}
+            </Text>
           </>
         ) : null}
 
@@ -215,14 +227,16 @@ export default function NewRequestScreen() {
           <View style={{ gap: 8 }}>
             <Text style={s.label}>Teacher who approves (must be free then)</Text>
             <AppButton label="Find free teachers" onPress={() => void findFreeTeachers()} busy={checkingTeachers} variant="secondary" />
-            {freeTeachers?.length === 0 ? <InlineNotice message="No teacher is free at that time." tone="info" /> : null}
+            {freeTeachers && !freeTeachers.some((t) => !t.busy && t.has_account) ? (
+              <InlineNotice message="No teacher who has signed in is free at that time. Try another time." tone="info" />
+            ) : null}
             <View style={s.row}>
               {freeTeachers?.map((t) => (
                 <Chip
                   key={t.id}
-                  label={t.has_account ? t.id : `${t.id} (not signed in yet)`}
+                  label={t.busy ? `${t.id} (has a class then)` : t.has_account ? t.id : `${t.id} (not signed in yet)`}
                   selected={teacherId === t.id}
-                  disabled={!t.has_account}
+                  disabled={t.busy || !t.has_account}
                   onPress={() => setTeacherId(t.id)}
                 />
               ))}
@@ -232,12 +246,21 @@ export default function NewRequestScreen() {
 
         {kind === 'borrow' && !isTeacher && borrowType === 'coursework' ? (
           <>
-            <Text style={s.label}>Class (its teacher and the admin approve)</Text>
+            <Text style={s.label}>Class (its teacher approves)</Text>
             <View style={s.row}>
-              {options.classes.length === 0 ? <Text style={s.description}>You have no classes.</Text> : null}
+              {options.classes.length === 0 ? (
+                <Text style={s.description}>
+                  You are not in any class. For a club or your own project, choose Extracurricular or Personal project.
+                </Text>
+              ) : null}
               {options.classes.map((c) => (
-                <Chip key={c.id} label={`${c.course_name} · ${DAYS[c.day_of_week]} ${c.start_time.slice(0, 5)}`}
-                  selected={classId === c.id} onPress={() => setClassId(c.id)} />
+                <Chip
+                  key={c.id}
+                  label={`${c.course_name} · ${DAYS[c.day_of_week]} ${c.start_time.slice(0, 5)} · ${c.teacher_id ?? 'no teacher yet'}`}
+                  selected={classId === c.id}
+                  disabled={!c.teacher_id}
+                  onPress={() => setClassId(c.id)}
+                />
               ))}
             </View>
           </>
