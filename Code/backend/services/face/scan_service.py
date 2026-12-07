@@ -23,8 +23,13 @@ from typing import Literal
 
 from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException
-from PIL import Image
+from PIL import Image, ImageOps
 from pydantic import BaseModel, Field, field_validator
+
+if __package__:
+    from .scan_boxes import clean_kit_detections
+else:
+    from scan_boxes import clean_kit_detections
 
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
@@ -141,8 +146,11 @@ class ScanModel:
             else self.detection_threshold
         started = perf_counter()
         with Image.open(BytesIO(image)) as source, self.lock:
-            size = source.size
-            prediction = self.model.predict(source.convert("RGB"), threshold=threshold)
+            # Phone cameras store the sensor's landscape pixels plus an EXIF
+            # "rotate" tag; turn the frame upright as the training images were.
+            upright = ImageOps.exif_transpose(source)
+            size = upright.size
+            prediction = self.model.predict(upright.convert("RGB"), threshold=threshold)
         ms = (perf_counter() - started) * 1000
         found = [
             (self.class_name(class_id), float(confidence), tuple(float(v) for v in box))
@@ -252,7 +260,7 @@ class ClassesResponse(BaseModel):
 def predict_kit_contents(image: bytes) -> tuple[KitCounts, list[float]]:
     counts = {name: 0 for name in KIT_MODEL.class_names}
     confidences = []
-    for class_name, confidence, _box in KIT_MODEL.predict(image, "kit"):
+    for class_name, confidence, _box in clean_kit_detections(KIT_MODEL.predict(image, "kit")):
         counts[class_name] += 1
         confidences.append(confidence)
     return counts, confidences

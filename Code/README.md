@@ -93,7 +93,7 @@ and unlock them with fingerprint / Face ID.
 ## Tests
 
 - Backend: `cd backend` → `npm test` (clones the dev DB schema into `project_a_test`).
-- Python rules: `cd backend\services\face` → `C:\venvs\.venv\Scripts\python.exe -m unittest test_face_checks test_face_index`.
+- Python rules: `cd backend\services\face` → `C:\venvs\.venv\Scripts\python.exe -m unittest test_face_checks test_face_index test_scan_boxes`.
 - App: `cd my-app` → `npx tsc --noEmit` and `npx expo lint`. Web: `cd frontend` → `npx eslint src`.
 
 ## Troubleshooting
