@@ -133,22 +133,20 @@ function parsePictureSize(value: string): { value: string; width: number; height
   return { value, width: Number(match[1]), height: Number(match[2]) };
 }
 
-function choosePreviewSize(sizes: string[]): string | null {
+// One size for the whole scan, closest to Full HD. On iOS pictureSize sets the camera
+// session preset, so it is also the live preview's resolution: 640x480 made the
+// preview blurry and the frames too coarse for a small QR sticker. Not switching
+// sizes for the official frame also keeps the camera (and its focus) running.
+const SCAN_SIZE = { width: 1920, height: 1080 };
+
+function chooseScanSize(sizes: string[]): string | null {
   const parsed = sizes.map(parsePictureSize).filter((size) => size !== null);
   parsed.sort(
     (left, right) =>
-      Math.abs(left.width - 640) - Math.abs(right.width - 640)
-      || Math.abs(left.height - 480) - Math.abs(right.height - 480),
+      Math.abs(left.width - SCAN_SIZE.width) - Math.abs(right.width - SCAN_SIZE.width)
+      || Math.abs(left.height - SCAN_SIZE.height) - Math.abs(right.height - SCAN_SIZE.height),
   );
   return parsed[0]?.value ?? null;
-}
-
-function chooseFullResolutionSize(sizes: string[]): string | null {
-  return sizes
-    .map(parsePictureSize)
-    .filter((size) => size !== null)
-    .sort((left, right) => right.width * right.height - left.width * left.height)[0]
-    ?.value ?? null;
 }
 
 const CAPTURE_SETTLE_LIMIT_MS = 3000;
@@ -217,7 +215,6 @@ export function QRScanner({
   const [consecutiveSuccesses, setConsecutiveSuccesses] = useState(0);
   const [confirmation, setConfirmation] = useState<ScanConfirmation | null>(null);
   const [pictureSize, setPictureSize] = useState<string | undefined>();
-  const [fullResolutionSize, setFullResolutionSize] = useState<string | null>(null);
   const [cameraKey, setCameraKey] = useState(0);
   const [capturing, setCapturing] = useState(false);
   const [stopped, setStopped] = useState(false);
@@ -266,11 +263,10 @@ export function QRScanner({
       cameraSizesLoaded.current = true;
       try {
         const sizes = await cameraRef.current?.getAvailablePictureSizesAsync();
-        const previewSize = sizes ? choosePreviewSize(sizes) : null;
-        setFullResolutionSize(sizes ? chooseFullResolutionSize(sizes) : null);
-        if (previewSize && previewSize !== pictureSize) {
+        const scanSize = sizes ? chooseScanSize(sizes) : null;
+        if (scanSize && scanSize !== pictureSize) {
           setCameraReady(false);
-          setPictureSize(previewSize);
+          setPictureSize(scanSize);
           setCameraKey((key) => key + 1);
           return;
         }
@@ -363,7 +359,7 @@ export function QRScanner({
   }, [kitPickerVisible, resolveTarget]);
 
   // Self-throttling capture loop: one request in flight; N clear frames in a row,
-  // then one full-resolution official frame that the server saves.
+  // then one higher-quality official frame (same camera size) that the server saves.
   useEffect(() => {
     if (phase !== 'polling' && phase !== 'official') return;
     if (!target || !cameraReady || !isFocused || !appActive || busy || cameraError) return;
@@ -377,7 +373,7 @@ export function QRScanner({
       const camera = cameraRef.current;
       if (!camera) throw new Error('Camera is not ready.');
       const pending = camera.takePictureAsync({
-        quality: official ? 0.9 : 0.25,
+        quality: official ? 0.9 : 0.4,
         base64: true,
         exif: false,
         shutterSound: false,
@@ -466,11 +462,6 @@ export function QRScanner({
           if (consecutive >= SUCCESS_FRAMES_REQUIRED) {
             setConsecutiveSuccesses(0);
             setPhase('official');
-            if (fullResolutionSize && fullResolutionSize !== pictureSize) {
-              setCameraReady(false);
-              setPictureSize(fullResolutionSize);
-              setCameraKey((key) => key + 1);
-            }
             return;
           }
         } catch (requestError) {
@@ -499,8 +490,8 @@ export function QRScanner({
       controller?.abort();
     };
   }, [
-    appActive, busy, cameraError, cameraReady, fullResolutionSize, isFocused,
-    phase, pictureSize, purpose, reservation?.id, target,
+    appActive, busy, cameraError, cameraReady, isFocused,
+    phase, purpose, reservation?.id, target,
   ]);
 
   // Halts the loop and waits (bounded) for a photo the camera is still taking, so the
