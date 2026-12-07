@@ -1,13 +1,18 @@
 // Stand-in for the school's directory API. The real one would return the same
 // shapes; swap these functions for HTTP calls when it exists.
 //
+// The made-up people and classes below (user1-user5, teacher1-teacher3) are test
+// fixtures: they exist only when MOCK_DIRECTORY=on (the automated tests set it).
+// Otherwise the directory is empty and everyone is an account the lab admin
+// created on the Accounts page. Old fixture rows: npm run clean:test-data.
+//
 // Users: { id, role }. A user row is created in the DB on first login (with the
 // password typed then), as before.
 // Classes: weekly slots, each naming its course, teacher and enrolled students.
 // They are synced into `timetable` / `timetable_user` at every backend start
 // (see syncMockClasses), keyed by `key`.
 
-const users = [
+export const FIXTURE_USERS = [
   { id: 'user1', role: 'student' },
   { id: 'user2', role: 'student' },
   { id: 'user3', role: 'student' },
@@ -22,7 +27,7 @@ const users = [
 ];
 
 // day_of_week: 0 = Sunday … 6 = Saturday; times are lab-local (LAB_TIMEZONE).
-const classes = [
+export const FIXTURE_CLASSES = [
   {
     key: 'mock-embedded-mon-0900',
     course: 'Embedded Systems',
@@ -46,14 +51,19 @@ const classes = [
   },
 ];
 
-export const getMockUsers = async () => users.map((user) => ({ ...user }));
+export const mockDirectoryOn = () => (process.env.MOCK_DIRECTORY || '').trim().toLowerCase() === 'on';
+
+const users = () => (mockDirectoryOn() ? FIXTURE_USERS : []);
+const classes = () => (mockDirectoryOn() ? FIXTURE_CLASSES : []);
+
+export const getMockUsers = async () => users().map((user) => ({ ...user }));
 
 export const getMockUser = async (id) => {
-  const user = users.find((u) => u.id === id);
+  const user = users().find((u) => u.id === id);
   return user ? { ...user } : undefined;
 };
 
 export const getMockClasses = async () =>
-  classes.map((c) => ({ ...c, student_ids: [...c.student_ids] }));
+  classes().map((c) => ({ ...c, student_ids: [...c.student_ids] }));
 
-export const getMockTeachers = async () => users.filter((u) => u.role === 'teacher').map((u) => ({ ...u }));
+export const getMockTeachers = async () => users().filter((u) => u.role === 'teacher').map((u) => ({ ...u }));

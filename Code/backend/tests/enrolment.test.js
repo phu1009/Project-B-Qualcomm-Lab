@@ -125,7 +125,7 @@ describe('admin enrols a student in an existing class session', () => {
     await as(adminCookie).post(`/api/admin/classes/${timetableId}/students`, { user_id: NEW });
     await upsertClassSlot(app.pool, { ...slot, student_ids: ['s2'] });
     const { rows } = await app.pool.query(
-      'SELECT user_id, added_by_admin FROM timetable_user WHERE timetable_id = $1 ORDER BY user_id', [timetableId]);
+      'SELECT user_id, added_by_admin FROM timetable_user WHERE timetable_id = $1 ORDER BY user_id COLLATE "C"', [timetableId]);
     assert.deepEqual(rows, [{ user_id: NEW, added_by_admin: true }, { user_id: 's2', added_by_admin: false }]);
   });
 });

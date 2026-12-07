@@ -35,10 +35,11 @@ Run each in its own terminal, in this order.
    loans, requests, attendance, notifications, faces and every non-admin user (they sign up
    again on their next login). Items, units, QR links, labs, classes, admins and accounts
    created on the admin **Accounts** page are kept.
-3. **Demo data** — `npm run seed:demo` (demo passwords and devices: see *Demo accounts*) creates a class starting *now* (teacher1 with
-   user1–user4), links every item to it and checks everyone out of it, so check-in can be
-   shown again. `npm run seed:demo -- --starts-in 60`
-   demos "class in one hour". user5 has no classes (shows the request flow).
+3. **Demo data** — `npm run seed:demo` adds the real lab devices, links every item to every
+   course, and, when `DEMO_TEACHER`, `DEMO_COURSE` and `DEMO_STUDENTS` are set in
+   `backend/.env`, creates a class for those accounts starting *now* and checks everyone out
+   of it, so check-in can be shown again. `npm run seed:demo -- --starts-in 60` demos
+   "class in one hour". Without them, create the class on the admin **Classes** page.
 4. **Python face + scan service** (stays on this PC; only Node calls it):
    `cd backend\services\face` →
    `C:\venvs\.venv\Scripts\python.exe -m uvicorn face_service:app --host 127.0.0.1 --port 8000`
@@ -72,16 +73,19 @@ the LAN set `SSL_KEY_PATH` / `SSL_CERT_PATH` (e.g. the mkcert files in
 `%USERPROFILE%\.vite-plugin-mkcert\`) to add `https://<PC IP>:3443`. Behind a TLS
 tunnel, forward to port 3000 and set `TRUST_PROXY=true`.
 
-## Demo accounts
+## Accounts
 
-From the mock directory (`backend/services/mockDirectory.js`): students `user1`–`user5`,
-teachers `teacher1`–`teacher3`. An account is created on its **first login with the
-password typed then**. The admin account is the existing `admin` user.
+Students and teachers are the accounts the admin creates on the admin **Accounts** page
+(id and first password); they can log in straight away. The admin account is the existing
+`admin` user. Classes are created on the **Classes** page: type the real course name (a new
+name creates the course) and pick the teacher.
 
-`npm run seed:demo` also resets every existing directory account's password to its id
-(`user1`/`user1`, `teacher1`/`teacher1`) so presenters are never locked out, and adds the real
-lab devices (one item per single-item model class; an existing kit item is reused). This is
-for demos only: anyone who knows an id can sign in as that person afterwards.
+The made-up directory people (`user1`–`user5`, `teacher1`–`teacher3`) and their classes are
+test fixtures, used only when `MOCK_DIRECTORY=on` (the automated tests set it). To remove the
+old test rows (those accounts with their loans, requests and faces, the classes of `cos1`,
+`cos2` and of the made-up teachers, and unused courses), stop the backend and the Python
+service, then in `backend`: `npm run clean:test-data` (shows what would go), then
+`npm run clean:test-data -- --yes` (backs up to `database/backups/` first).
 
 The app can remember the id and password ("Remember password") in the phone's secure storage
 and unlock them with fingerprint / Face ID.

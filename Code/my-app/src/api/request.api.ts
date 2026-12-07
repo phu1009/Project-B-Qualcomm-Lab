@@ -44,7 +44,6 @@ export interface RequestOptions {
   labs: { id: number; name: string | null }[];
   items: { id: number; name: string; kit_type_id: number | null }[];
   classes: { id: number; course_name: string; day_of_week: number; start_time: string; end_time: string; teacher_id: string | null }[];
-  teachers: { id: string }[];
   pdf_max_mb: number;
 }
 

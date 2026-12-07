@@ -135,14 +135,17 @@ describe('student borrow requests', () => {
     assert.deepEqual(perm, { item_id: 4, lab_id: null });
   });
 
-  test('extracurricular: the chosen teacher is only told; the admin decides', async () => {
-    const { body } = await send('s1', { kind: 'borrow', borrow_type: 'extracurricular', item_id: 4, chosen_teacher_id: 'teacher2' });
+  test('extracurricular: no teacher involved; the admin decides', async () => {
+    const { body } = await send('s1', { kind: 'borrow', borrow_type: 'extracurricular', item_id: 4 });
     assert.deepEqual(body.data.approvals.map((a) => a.role), ['admin']);
-    const [fyi] = await notes('teacher2', 'new_request');
-    assert.equal(fyi.data.fyi, true);
+    assert.equal(body.data.chosen_teacher_id, null);
+    assert.deepEqual(await notes('teacher2', 'new_request'), [], 'no teacher is told');
+    // An old app still sending a teacher: ignored, nobody is told.
+    const old = await send('s1', { kind: 'borrow', borrow_type: 'extracurricular', item_id: 4, chosen_teacher_id: 'teacher2' });
+    assert.equal(old.body.data.chosen_teacher_id, null);
+    assert.deepEqual(await notes('teacher2', 'new_request'), []);
     assert.equal((await decide('teacher2', body.data.id, 'approve')).status, 403);
     assert.equal((await decide('admin', body.data.id, 'approve')).body.data.status, 'approved');
-    assert.equal((await send('s1', { kind: 'borrow', borrow_type: 'extracurricular', item_id: 4, chosen_teacher_id: 'user1' })).status, 400);
   });
 
   test('personal: needs a YouTube demo link and your own unused PDF; admin decides', async () => {
@@ -190,7 +193,7 @@ describe('teacher requests and the rest', () => {
   });
 
   test('the requester can cancel while pending; decisions then fail', async () => {
-    const { body } = await send('s1', { kind: 'borrow', borrow_type: 'extracurricular', item_id: 4, chosen_teacher_id: 'teacher2' });
+    const { body } = await send('s1', { kind: 'borrow', borrow_type: 'extracurricular', item_id: 4 });
     assert.equal((await app.request('PATCH', `/api/requests/${body.data.id}/cancel`, {}, cookies.s2)).status, 404);
     assert.equal((await app.request('PATCH', `/api/requests/${body.data.id}/cancel`, {}, cookies.s1)).body.data.status, 'cancelled');
     assert.equal((await decide('admin', body.data.id, 'approve')).status, 409);
@@ -211,12 +214,12 @@ describe('teacher requests and the rest', () => {
   });
 
   test('students only see their own requests', async () => {
-    await send('s1', { kind: 'borrow', borrow_type: 'extracurricular', item_id: 4, chosen_teacher_id: 'teacher2' });
+    await send('s1', { kind: 'borrow', borrow_type: 'extracurricular', item_id: 4 });
     assert.equal((await app.request('GET', '/api/requests/me', null, cookies.s1)).body.total, 1);
     assert.equal((await app.request('GET', '/api/requests/me', null, cookies.s2)).body.total, 0);
     const [{ id }] = await q('SELECT id FROM requests');
     assert.equal((await app.request('GET', `/api/requests/${id}`, null, cookies.s2)).status, 404);
-    assert.equal((await app.request('GET', `/api/requests/${id}`, null, cookies.teacher2)).status, 200, 'the FYI teacher may look');
+    assert.equal((await app.request('GET', `/api/requests/${id}`, null, cookies.teacher2)).status, 404, 'no teacher involved');
   });
 });
 

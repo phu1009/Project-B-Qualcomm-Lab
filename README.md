@@ -105,7 +105,8 @@ cd project-b-scripts
 powershell -ExecutionPolicy Bypass -File .\start-demo.ps1
 ```
 
-It updates the IP, applies new database migrations, creates a demo class that starts now (teacher1 with user1–user4), and opens
+It updates the IP, applies new database migrations, creates a demo class that starts now (for the accounts set in
+`DEMO_TEACHER`, `DEMO_COURSE` and `DEMO_STUDENTS` in `Code/backend/.env`; skipped if they are empty), and opens
 four windows in order: **Python service :8000**, **backend :3000**, **admin web :5173** and
 **Expo**. Options: `-StartsIn 60` makes the demo class start in 60 minutes; `-NoSeed` keeps the
 existing data.
@@ -120,13 +121,27 @@ existing data.
 The first time Vite starts it asks to install a local HTTPS certificate (mkcert): accept it,
 because the kiosk and face pages need HTTPS for the camera.
 
-### Demo accounts
+### Accounts
 
 | Role | Accounts | Password |
 |---|---|---|
 | Admin | `admin` | `admin` |
-| Students | `user1` – `user5` (`user5` has no class, to show the request flow) | same as the ID |
-| Teachers | `teacher1` – `teacher3` | same as the ID |
+| Students and teachers | the accounts created on the admin web's *Accounts* page | set there |
+
+The old test accounts (`user1`–`user5`, `teacher1`–`teacher3`), the test courses `cos1`/`cos2` and
+their classes are no longer created. To remove the ones already in the database, close the four demo
+windows, then:
+
+```powershell
+cd Code\backend
+npm run clean:test-data            # shows what would be removed, changes nothing
+npm run clean:test-data -- --yes   # backs up to Code\database\backups, then removes it
+```
+
+Accounts made on the *Accounts* page and their classes are kept.
+
+**Classes:** admin web → *Classes* → *+ Add Class*: type the course's real name (or pick one already
+used; a new name creates the course), pick the teacher, the day and the times.
 
 **New students or teachers:** admin web → *Accounts* → *New account*: the ID, the role and a password
 (or leave it empty: the first login sets it). For a student, tick the class sessions: each shows its
@@ -140,7 +155,7 @@ them as approver or supervising teacher in requests.
 
 0. **Accounts** — admin web → *Accounts*: create a student (e.g. `SWH00123`) and log in with it on the app.
 1. **Register stickers** — admin web → *QR stickers* → *Scan*, hold each board's sticker to the webcam.
-2. **Borrow** — log in to the app as user1 and scan a board's QR sticker; the borrow is recorded.
+2. **Borrow** — log in to the app as a student who is in a class now and scan a board's QR sticker; the borrow is recorded.
 3. **Return** — app → *History* → *Return*: the camera checks the board (or the 36 kit slots) with
    RF-DETR. A return needs a scan that passes, like a borrow.
 4. **Check in** — register a face on `/face/register` (type the ID, glasses off, follow the arrows).

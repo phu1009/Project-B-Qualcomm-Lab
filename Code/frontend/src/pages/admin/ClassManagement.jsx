@@ -22,7 +22,7 @@ export default function ClassManagement() {
   const [newStudent, setNewStudent] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [editId, setEditId] = useState(null)
-  const [form, setForm] = useState({ course_id: '', day_of_week: 1, start_time: '', end_time: '', teacher_id: '' })
+  const [form, setForm] = useState({ course_name: '', day_of_week: 1, start_time: '', end_time: '', teacher_id: '' })
   const LIMIT = 20
 
   const fetchClasses = useCallback(async () => {
@@ -37,10 +37,14 @@ export default function ClassManagement() {
 
   useEffect(() => { fetchClasses() }, [fetchClasses])
 
-  useEffect(() => {
+  const loadCourses = useCallback(() => {
     getCoursesApi().then(r => setCourses(r.data)).catch(() => {})
-    getTeachersApi().then(r => setTeachers(r.data)).catch(() => {})
   }, [])
+
+  useEffect(() => {
+    loadCourses()
+    getTeachersApi().then(r => setTeachers(r.data)).catch(() => {})
+  }, [loadCourses])
 
   const viewStudents = async (cls) => {
     setSelectedClass(cls)
@@ -79,18 +83,20 @@ export default function ClassManagement() {
 
   const openCreate = () => {
     setEditId(null)
-    setForm({ course_id: courses[0]?.id || '', day_of_week: 1, start_time: '', end_time: '', teacher_id: teachers[0]?.id || '' })
+    setForm({ course_name: '', day_of_week: 1, start_time: '', end_time: '', teacher_id: '' })
     setShowForm(true)
   }
 
   const openEdit = (cls) => {
     setEditId(cls.id)
-    setForm({ course_id: cls.course_id, day_of_week: cls.day_of_week, start_time: cls.start_time, end_time: cls.end_time, teacher_id: cls.teacher_id || '' })
+    setForm({ course_name: cls.course_name || '', day_of_week: cls.day_of_week, start_time: cls.start_time, end_time: cls.end_time, teacher_id: cls.teacher_id || '' })
     setShowForm(true)
   }
 
   const handleSubmit = async () => {
+    if (!form.course_name.trim()) { addToast('Type the course name', 'error'); return }
     if (!form.teacher_id) { addToast('Pick the teacher for this class', 'error'); return }
+    if (!form.start_time || !form.end_time) { addToast('Set the start and end time', 'error'); return }
     try {
       if (editId) {
         await updateClassApi(editId, form)
@@ -101,6 +107,7 @@ export default function ClassManagement() {
       }
       setShowForm(false)
       fetchClasses()
+      loadCourses()
     } catch (e) { addToast(e.message, 'error') }
   }
 
@@ -243,10 +250,21 @@ export default function ClassManagement() {
             <h3 style={modalTitle}>{editId ? 'Edit Class' : 'Create Class'}</h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
-                <label style={labelStyle}>Course</label>
-                <select value={form.course_id} onChange={e => setForm(p => ({ ...p, course_id: parseInt(e.target.value) }))} style={inputStyle}>
-                  {courses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                <label style={labelStyle} htmlFor="class-course">Course</label>
+                <input
+                  id="class-course"
+                  list="class-course-options"
+                  value={form.course_name}
+                  onChange={e => setForm(p => ({ ...p, course_name: e.target.value }))}
+                  placeholder="e.g. COS40006 Computing Technology Project B"
+                  maxLength={120}
+                  autoComplete="off"
+                  style={inputStyle}
+                />
+                <datalist id="class-course-options">
+                  {courses.map(c => <option key={c.id} value={c.name} />)}
+                </datalist>
+                <div style={hintStyle}>Pick an existing course or type a new name: a new name creates the course.</div>
               </div>
               <div>
                 <label style={labelStyle}>Teacher</label>
@@ -328,6 +346,7 @@ const modalStyle = {
 }
 const modalTitle = { fontWeight: 800, fontSize: '1.3rem', color: '#111', margin: '0 0 8px' }
 const labelStyle = { display: 'block', fontSize: '13px', color: '#6b7280', fontWeight: 600, marginBottom: '6px' }
+const hintStyle = { fontSize: '12px', color: '#6b7280', marginTop: '6px' }
 const inputStyle = {
   width: '100%', padding: '10px 16px',
   borderRadius: '12px', border: '1.5px solid #e5e7eb',

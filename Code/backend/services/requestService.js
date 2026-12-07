@@ -1,10 +1,10 @@
 // Lab-usage and out-of-schedule borrow requests, and their approvals.
 //
-//   requester  kind / type                  must approve                     also told
+//   requester  kind / type                  must approve
 //   student    lab_usage                    chosen free teacher AND admin
 //   student    borrow personal              admin   (YouTube link + PDF)
 //   student    borrow coursework            that class's teacher AND admin
-//   student    borrow extracurricular       admin                            chosen teacher
+//   student    borrow extracurricular       admin   (no teacher involved)
 //   teacher    lab_usage / borrow teacher   admin
 //
 // Denying needs a reason and ends the request. When every step is approved, a
@@ -119,7 +119,7 @@ const planRequest = async (db, user, body, starts, ends) => {
   const plan = {
     kind, borrowType: null, itemId: null, labId: null, timetableId: null,
     chosenTeacherId: null, videoUrl: null, attachmentId: null,
-    steps: [], fyi: [],
+    steps: [],
   };
 
   if (kind === 'lab_usage') {
@@ -167,13 +167,8 @@ const planRequest = async (db, user, body, starts, ends) => {
     const { rows } = await db.query('SELECT 1 FROM users WHERE id = $1', [cls.teacher_id]);
     if (!rows[0]) throw new AppError("That class's teacher has not logged in yet, so cannot approve", 400);
     plan.steps.push({ role: 'teacher', approverId: cls.teacher_id });
-  } else {
-    const teacherId = String(body.chosen_teacher_id ?? '');
-    if (!(await listTeachers(db)).some((t) => t.id === teacherId))
-      throw new AppError('Pick the teacher supervising the activity', 400);
-    plan.chosenTeacherId = teacherId;
-    plan.fyi.push(teacherId);
   }
+  // extracurricular: only the admin decides; no supervising teacher.
   plan.steps.push({ role: 'admin', approverId: null });
   return plan;
 };
@@ -221,10 +216,6 @@ export const createRequest = async (user, body = {}) => {
     const teacherSteps = plan.steps.filter((s) => s.role === 'teacher').map((s) => s.approverId);
     await notify(client, teacherSteps, {
       type: 'new_request', title: `${user.id} asks to ${what}`, body: `${when}. Your approval is needed.`, data,
-    });
-    await notify(client, plan.fyi, {
-      type: 'new_request', title: `${user.id} plans to ${what} for an activity you supervise`,
-      body: `${when}. No action needed; the lab admin decides.`, data: { ...data, fyi: true },
     });
     await notify(client, await adminIds(client), {
       type: 'new_request', title: `New request: ${user.id} asks to ${what}`, body: when, data,
@@ -405,7 +396,7 @@ export const requestOptions = async (user) => {
         WHERE EXISTS (SELECT 1 FROM timetable_user tu WHERE tu.timetable_id = t.id AND tu.user_id = $1)
         ORDER BY t.day_of_week, t.start_time`, [user.id]),
   ]);
-  return { labs: labs.rows, items: items.rows, classes: classes.rows, teachers: await listTeachers() };
+  return { labs: labs.rows, items: items.rows, classes: classes.rows };
 };
 
 export const attachmentForDownload = async (user, requestId) => {

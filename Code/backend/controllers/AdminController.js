@@ -1,5 +1,5 @@
 import { getTodaySessions, getAllClasses, getClassStudents,
-         createClass, updateClass, deleteClass }       from '../models/Timetable.js';
+         createClass, updateClass, deleteClass, getClassById } from '../models/Timetable.js';
 import { getAllItems, addItem, updateItem, deleteItem,
          getAllItemUnits, addItemUnit, updateItemUnit, deleteItemUnit,
          getInventoryStats, getLabChecklist }           from '../models/Item.js';
@@ -7,7 +7,7 @@ import { getAllReservations, getReservationById,
          getPendingReturns,
          getReservationLogs, getDashboardStats }        from '../models/Reservation.js';
 import { getAllLabs }                                    from '../models/Lab.js';
-import { getAllCourses }                                 from '../models/Course.js';
+import { getAllCourses, findOrCreateCourse, deleteCourseIfUnused } from '../models/Course.js';
 import { getAllFeedback }                                from '../models/Feedback.js';
 import { AppError }                                      from '../utils/AppError.js';
 import { pool }                                          from '../config/db.js';
@@ -70,24 +70,38 @@ export const handleGetTeachers = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
+// The class's course: course_name (typed by the admin; a new name creates the
+// course) or course_id (an existing course).
+const resolveCourseId = async ({ course_name, course_id }) => {
+  if (typeof course_name === 'string' && course_name.trim()) return findOrCreateCourse(course_name);
+  const id = Number(course_id);
+  return Number.isInteger(id) && id > 0 ? id : null;
+};
+
 export const handleCreateClass = async (req, res, next) => {
   try {
-    const { course_id, day_of_week, start_time, end_time, teacher_id } = req.body;
-    if (!course_id || day_of_week == null || !start_time || !end_time)
-      throw new AppError('course_id, day_of_week, start_time, end_time are required', 400);
+    const { day_of_week, start_time, end_time, teacher_id } = req.body;
+    if (day_of_week == null || !start_time || !end_time)
+      throw new AppError('day_of_week, start_time, end_time are required', 400);
     if (!teacher_id) throw new AppError('teacher_id is required: pick a teacher for the class', 400);
     await checkTeacher(teacher_id);
-    const result = await createClass(course_id, day_of_week, start_time, end_time, teacher_id);
+    const courseId = await resolveCourseId(req.body);
+    if (!courseId) throw new AppError('Type the course name for this class', 400);
+    const result = await createClass(courseId, day_of_week, start_time, end_time, teacher_id);
     return res.status(201).json({ message: 'Class created', data: result });
   } catch (err) { next(err); }
 };
 
 export const handleUpdateClass = async (req, res, next) => {
   try {
-    const { course_id, day_of_week, start_time, end_time, teacher_id } = req.body;
+    const { day_of_week, start_time, end_time, teacher_id } = req.body;
     await checkTeacher(teacher_id);
-    const result = await updateClass(parseInt(req.params.id), course_id, day_of_week, start_time, end_time, teacher_id);
+    const before = await getClassById(parseInt(req.params.id));
+    if (!before) throw new AppError('Class not found', 404);
+    const courseId = (await resolveCourseId(req.body)) ?? before.course_id;
+    const result = await updateClass(parseInt(req.params.id), courseId, day_of_week, start_time, end_time, teacher_id);
     if (!result) throw new AppError('Class not found', 404);
+    if (before.course_id !== result.course_id) await deleteCourseIfUnused(before.course_id);
     return res.json({ message: 'Class updated', data: result });
   } catch (err) { next(err); }
 };
@@ -96,6 +110,7 @@ export const handleDeleteClass = async (req, res, next) => {
   try {
     const result = await deleteClass(parseInt(req.params.id));
     if (!result) throw new AppError('Class not found', 404);
+    await deleteCourseIfUnused(result.course_id);
     return res.json({ message: 'Class deleted' });
   } catch (err) { next(err); }
 };

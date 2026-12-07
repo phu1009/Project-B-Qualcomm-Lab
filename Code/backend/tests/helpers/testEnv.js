@@ -13,6 +13,9 @@ import bcrypt from 'bcrypt';
 import pg   from 'pg';
 import { pgBin, pgEnv as pgEnvFor } from '../../scripts/pgTools.js';
 
+// The tests use the made-up directory people and classes (user1, teacher1, ...).
+process.env.MOCK_DIRECTORY = 'on';
+
 const SOURCE_DB = process.env.TEST_SOURCE_DB_NAME || process.env.DB_NAME;
 export const TEST_DB = process.env.TEST_DB_NAME || 'project_a_test';
 if (TEST_DB === SOURCE_DB) throw new Error('TEST_DB_NAME must differ from the dev database');

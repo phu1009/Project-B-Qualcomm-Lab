@@ -72,11 +72,11 @@ export const emptyDir = (dir) => {
   return removed;
 };
 
-const backup = (dbName) => {
+export const backup = (dbName, label = 'reset') => {
   const dir = path.join(ROOT, 'database', 'backups');
   fs.mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
-  const file = path.join(dir, `${dbName}_before_reset_${stamp}.dump`);
+  const file = path.join(dir, `${dbName}_before_${label}_${stamp}.dump`);
   execFileSync(pgBin('pg_dump'), ['--format=custom', '--file', file, dbName], { env: pgEnv(), stdio: 'inherit' });
   return file;
 };

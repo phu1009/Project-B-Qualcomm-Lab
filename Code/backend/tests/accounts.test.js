@@ -89,8 +89,6 @@ test('a new teacher can be picked as a class teacher', async () => {
 test('a new teacher can be picked in student requests and approves them', async () => {
   assert.equal((await create({ id: 'newteacher', role: 'teacher', password: 'secret1' })).status, 201);
   const student = await app.login('s1');
-  const options = (await app.request('GET', '/api/requests/options', null, student)).body.data;
-  assert.ok(options.teachers.some((t) => t.id === 'newteacher'), 'extracurricular supervisor list');
   const at = (m) => new Date(Date.now() + m * 60_000).toISOString();
   const window = { starts_at: at(10), ends_at: at(130) };
   const free = (await app.request('GET',
@@ -101,9 +99,6 @@ test('a new teacher can be picked in student requests and approves them', async 
   const lab = await app.request('POST', '/api/requests',
     { ...window, kind: 'lab_usage', lab_id: 1, chosen_teacher_id: 'newteacher' }, student);
   assert.equal(lab.status, 201, JSON.stringify(lab.body));
-  const extra = await app.request('POST', '/api/requests',
-    { ...window, kind: 'borrow', borrow_type: 'extracurricular', item_id: 4, chosen_teacher_id: 'newteacher' }, student);
-  assert.equal(extra.status, 201, JSON.stringify(extra.body));
 
   const teacher = (await loginAs('newteacher', 'secret1')).headers.get('set-cookie').split(';')[0];
   const queue = (await app.request('GET', '/api/requests/to-approve', null, teacher)).body;

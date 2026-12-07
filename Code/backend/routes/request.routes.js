@@ -14,7 +14,7 @@ const wrap = (fn) => async (req, res, next) => {
   try { await fn(req, res); } catch (err) { next(err); }
 };
 
-// Form data: labs, items, my classes, directory teachers; and the PDF size limit.
+// Form data: labs, items, my classes (with their teacher); and the PDF size limit.
 router.get('/options', requester, wrap(async (req, res) => {
   res.json({ data: { ...(await requestOptions(me(req))), pdf_max_mb: pdfMaxMb() } });
 }));

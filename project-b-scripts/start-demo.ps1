@@ -49,7 +49,7 @@ Run-Here @('run', 'set-ip')
 Write-Host '==> migrate (cap nhat cau truc database neu co migration moi)' -ForegroundColor Cyan
 Run-Here @('run', 'migrate')
 if (-not $NoSeed) {
-  Write-Host '==> seed:demo (lop demo cho teacher1 + user1-user4)' -ForegroundColor Cyan
+  Write-Host '==> seed:demo (thiet bi that; lop demo cho DEMO_TEACHER/DEMO_STUDENTS trong backend\.env)' -ForegroundColor Cyan
   if ($StartsIn -gt 0) { Run-Here @('run', 'seed:demo', '--', '--starts-in', "$StartsIn") } else { Run-Here @('run', 'seed:demo') }
 }
 
@@ -81,4 +81,4 @@ Write-Host 'Da bat 4 cua so.' -ForegroundColor Green
 Write-Host "  Admin web : https://localhost:5173/admin   (dien thoai/tablet: https://${ip}:5173)"
 Write-Host "  Kiosk     : https://${ip}:5173/kiosk  va  /face/register"
 Write-Host '  App       : quet ma QR trong cua so Expo bang Expo Go'
-Write-Host '  Tai khoan : user1-user5, teacher1-teacher3 (mat khau dat o lan dang nhap dau), admin'
+Write-Host '  Tai khoan : admin, va cac tai khoan tao o trang Accounts cua admin web'

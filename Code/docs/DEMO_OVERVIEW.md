@@ -13,16 +13,17 @@ Postgres and to the Python service (faces + item scanning, port 8000, never expo
 |---|---|
 | Where | App login screen; admin web `/login` |
 | Input | `POST /api/auth/login` `{ id, password }` |
-| Rules | Only ids in the mock directory (`user1`–`user5`, `teacher1`–`teacher3`) or existing users. A directory account is created on its **first** login with the password typed then. 10 tries / 15 min. |
+| Rules | Accounts the admin created on the **Accounts** page (and, with `MOCK_DIRECTORY=on`, the made-up test ids `user1`–`user5`, `teacher1`–`teacher3`, created on their **first** login with the password typed then). 10 tries / 15 min. |
 | Output | Session cookie + `{ user: { id, role, ... } }`. `GET /api/auth/me` re-reads it. |
 | Stored | `users` (on first login) |
 
 ## 2. Class sync and borrow basis (background)
 
-- At startup, `classSync` copies the mock classes into `timetable` / `timetable_user`
-  (with `teacher_id`). `npm run seed:demo` adds a class starting **now**: teacher1 with
-  user1–user4, links every item to it and checks everyone out of it (run it again to
-  demo check-in again). Students the admin created and enrolled are never removed by the sync.
+- Classes are made on the admin **Classes** page (real course name typed in, teacher picked).
+  With `MOCK_DIRECTORY=on`, `classSync` also copies the made-up test classes at startup.
+  `npm run seed:demo` links every item to every course and, with `DEMO_TEACHER`,
+  `DEMO_COURSE` and `DEMO_STUDENTS` set in `backend/.env`, adds a class starting **now** for
+  them and checks everyone out of it (run it again to demo check-in again).
 - A borrow is allowed only with a **basis**: either a class period the user is in right now
   (the loan is due when the class ends), or an approved `borrow_permissions` window
   (flow 5; due at the end of the window). With no basis the API answers 403
@@ -80,7 +81,7 @@ optional note.
 | Student | `lab_usage` | `lab_id`, `chosen_teacher_id` (a teacher with no class then: `GET /api/requests/free-teachers` lists every teacher, free first; `busy` / never-logged-in ones are greyed out) | that teacher, then admin | |
 | Student | borrow `personal` | `item_id`, https **YouTube** link, **PDF** literature review (`POST /api/requests/attachments`, max `REQUEST_PDF_MAX_MB`, 5–10) | admin | |
 | Student | borrow `coursework` | `item_id`, `timetable_id` (one of their classes) | that class's teacher, then admin | |
-| Student | borrow `extracurricular` | `item_id`, `chosen_teacher_id` (supervisor) | admin | the teacher |
+| Student | borrow `extracurricular` | `item_id` (no teacher involved) | admin | |
 | Teacher | `lab_usage` / borrow | `lab_id` or `item_id` | admin | |
 
 - Approvers: teachers in the app (**To approve**: `GET /api/requests/to-approve`), the admin in
@@ -188,8 +189,8 @@ in memory only. (`attendance_tokens` held the earlier phone-shown codes and is n
 6. `npx expo start -c` in `my-app/`
 
 **Accounts to prepare before the audience arrives**
-- Log in once as `teacher1` (and any other teacher you will pick), so they can approve.
-- Log in as `user1`–`user4` (in today's class) and `user5` (no class: shows the request flow).
+- Create the teacher and student accounts on the admin **Accounts** page; put the students
+  who borrow in class into today's class (one student with no class shows the request flow).
 - The `admin` account for the web.
 - Register the faces of the students who will check in (`/face/register`).
 

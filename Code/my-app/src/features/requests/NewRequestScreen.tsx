@@ -118,7 +118,6 @@ export default function NewRequestScreen() {
     if (needsFreeTeacher && !teacherId) return 'Find and choose a free teacher.';
     if (!isTeacher && kind === 'borrow') {
       if (borrowType === 'coursework' && !classId) return 'Choose the class this is for.';
-      if (borrowType === 'extracurricular' && !teacherId) return 'Choose the supervising teacher.';
       if (borrowType === 'personal' && !videoUrl.trim()) return 'Add the YouTube link to your demo video.';
       if (borrowType === 'personal' && !pdf) return 'Attach your literature review (PDF).';
     }
@@ -142,7 +141,6 @@ export default function NewRequestScreen() {
         if (!isTeacher) {
           request.borrow_type = borrowType;
           if (borrowType === 'coursework') request.timetable_id = classId ?? undefined;
-          if (borrowType === 'extracurricular') request.chosen_teacher_id = teacherId ?? undefined;
           if (borrowType === 'personal') {
             request.video_url = videoUrl.trim();
             request.attachment_id = pdf ? await uploadPdfApi(pdf) : undefined;
@@ -186,16 +184,14 @@ export default function NewRequestScreen() {
           <>
             <Text style={s.label}>Why?</Text>
             <View style={s.row} accessibilityRole="radiogroup">
-              <Chip label="Coursework" selected={borrowType === 'coursework'} onPress={() => { setBorrowType('coursework'); setTeacherId(null); }} />
-              <Chip label="Extracurricular" selected={borrowType === 'extracurricular'} onPress={() => { setBorrowType('extracurricular'); setTeacherId(null); }} />
-              <Chip label="Personal project" selected={borrowType === 'personal'} onPress={() => { setBorrowType('personal'); setTeacherId(null); }} />
+              <Chip label="Coursework" selected={borrowType === 'coursework'} onPress={() => setBorrowType('coursework')} />
+              <Chip label="Extracurricular" selected={borrowType === 'extracurricular'} onPress={() => setBorrowType('extracurricular')} />
+              <Chip label="Personal project" selected={borrowType === 'personal'} onPress={() => setBorrowType('personal')} />
             </View>
             <Text style={s.description}>
               {borrowType === 'coursework'
                 ? 'The teacher of the class you pick approves, then the lab admin.'
-                : borrowType === 'extracurricular'
-                  ? 'You pick the supervising teacher (they are told); the lab admin approves.'
-                  : 'The lab admin approves.'}
+                : 'The lab admin approves.'}
             </Text>
           </>
         ) : null}
@@ -266,16 +262,6 @@ export default function NewRequestScreen() {
           </>
         ) : null}
 
-        {kind === 'borrow' && !isTeacher && borrowType === 'extracurricular' ? (
-          <>
-            <Text style={s.label}>Supervising teacher (told about it; the admin approves)</Text>
-            <View style={s.row}>
-              {options.teachers.map((t) => (
-                <Chip key={t.id} label={t.id} selected={teacherId === t.id} onPress={() => setTeacherId(t.id)} />
-              ))}
-            </View>
-          </>
-        ) : null}
 
         {kind === 'borrow' && !isTeacher && borrowType === 'personal' ? (
           <View style={{ gap: 8 }}>

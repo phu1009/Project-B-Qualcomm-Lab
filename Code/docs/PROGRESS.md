@@ -5,9 +5,11 @@
 - Scanning: QR first for single items; kits have no QR (picked from list, returned by contents).
   Borrow and return both need a scan that passes (no "anyway"); every return frame is saved
   first (`return_photos`) and shown on Returns to check.
-- Directory (`mockDirectory.js`): users user1-5, teacher1-3 and classes, synced at start;
-  admin Accounts page adds others (`users.created_by`, kept by sync and reset:demo).
-  `npm run seed:demo [-- --starts-in N]` = class starting now, everyone checked out. Basis: own class
+- People: admin Accounts page (`users.created_by`, kept by sync and reset:demo). The made-up
+  directory (`mockDirectory.js`: user1-5, teacher1-3 and classes) is on only with
+  MOCK_DIRECTORY=on (tests); old rows: `npm run clean:test-data`. Classes: admin Classes page,
+  course name typed in. `npm run seed:demo [-- --starts-in N]` = class starting now for
+  DEMO_TEACHER / DEMO_STUDENTS, everyone checked out. Basis: own class
   now, else approved window (`borrow_permissions`), else 403 `request_required`.
 - Notifications in-app only (event ones in the event's transaction, minute job deduped).
 - Requests: approvers per type (see requestService.js header); approval creates the window.

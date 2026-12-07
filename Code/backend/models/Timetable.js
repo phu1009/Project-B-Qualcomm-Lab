@@ -47,10 +47,10 @@ export const getClassStudents = async (timetableId) => {
 
 export const getClassById = async (id) => {
   const { rows } = await pool.query(
-    `SELECT t.id, t.day_of_week, t.start_time, t.end_time, t.teacher_id, t.external_key,
+    `SELECT t.id, t.course_id, t.day_of_week, t.start_time, t.end_time, t.teacher_id, t.external_key,
             c.name AS course_name
      FROM timetable t
-     JOIN courses c ON c.id = t.course_id
+     LEFT JOIN courses c ON c.id = t.course_id
      WHERE t.id = $1`,
     [id]
   );

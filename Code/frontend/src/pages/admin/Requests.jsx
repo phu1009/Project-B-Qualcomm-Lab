@@ -50,8 +50,6 @@ function RequestCard({ request, onDone }) {
         {request.course_name ? ` · ${request.course_name}` : ''}
       </div>
       <div>{formatDate(request.starts_at)} → {formatDate(request.ends_at)}</div>
-      {request.chosen_teacher_id && !teacherStep
-        ? <div style={st.muted}>Supervising teacher (informed): {request.chosen_teacher_id}</div> : null}
       {teacherStep
         ? <div style={st.muted}>Teacher {teacherStep.approver_id}: {teacherStep.status}</div> : null}
       {request.note ? <div>Note: {request.note}</div> : null}
