@@ -198,9 +198,13 @@ describe('teacher requests and the rest', () => {
 
   test('students only see their own requests', async () => {
     await send('s1', { kind: 'borrow', borrow_type: 'extracurricular', item_id: 4, chosen_teacher_id: 'teacher2' });
-    assert.equal((await app.request('GET', '/api/requests/me', null, cookies.s1)).body.total, 1);
+    const own = (await app.request('GET', '/api/requests/me', null, cookies.s1)).body;
+    assert.equal(own.total, 1);
+    assert.equal(own.data[0].item_is_kit, false, 'the app picks the scan mode from this');
     assert.equal((await app.request('GET', '/api/requests/me', null, cookies.s2)).body.total, 0);
-    const [{ id }] = await q('SELECT id FROM requests');
+    await send('s2', { kind: 'borrow', borrow_type: 'extracurricular', item_id: 3, chosen_teacher_id: 'teacher2' });
+    assert.equal((await app.request('GET', '/api/requests/me', null, cookies.s2)).body.data[0].item_is_kit, true);
+    const [{ id }] = await q("SELECT id FROM requests WHERE requester_id = 's1'");
     assert.equal((await app.request('GET', `/api/requests/${id}`, null, cookies.s2)).status, 404);
     assert.equal((await app.request('GET', `/api/requests/${id}`, null, cookies.teacher2)).status, 200, 'the FYI teacher may look');
   });

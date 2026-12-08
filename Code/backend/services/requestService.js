@@ -194,6 +194,7 @@ export const createRequest = async (user, body = {}) => {
 // ── Reading ──────────────────────────────────────────────────────────────────
 const REQUEST_COLUMNS = `
   r.id, r.requester_id, r.requester_role, r.kind, r.borrow_type, r.item_id, i.name AS item_name,
+  (i.kit_type_id IS NOT NULL) AS item_is_kit,
   r.lab_id, l.name AS lab_name, r.timetable_id, c.name AS course_name, r.chosen_teacher_id,
   r.starts_at, r.ends_at, r.note, r.video_url, r.attachment_id, a.original_name AS attachment_name,
   a.size_bytes AS attachment_size, r.status, r.permission_id, r.decided_at, r.created_at,

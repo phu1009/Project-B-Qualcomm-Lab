@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Keyboard, ScrollView, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { QRScanner } from '@/components/QRScanner';
+import { QRScanner, type ScanMode } from '@/components/QRScanner';
+import { InlineNotice } from '@/components/ui/InlineNotice';
 import { AppButton } from '@/components/ui/AppButton';
 import { BackToHomeButton } from '@/components/ui/BackToHomeButton';
 import { getErrorMessage } from '@/api/client';
@@ -15,6 +16,10 @@ import { borrowStyles as s } from './borrow.styles';
 // "QR scan successful" screen once the loan is recorded.
 export default function BorrowScreen() {
   const insets = useSafeAreaInsets();
+  // Opened with Scan now from an approved request: start on the right tab and say what to scan.
+  const params = useLocalSearchParams<{ mode?: string; scan?: string }>();
+  const startMode: ScanMode | undefined = params.mode === 'kit' || params.mode === 'single' ? params.mode : undefined;
+  const scanFor = typeof params.scan === 'string' && params.scan.trim() ? params.scan.trim() : null;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [borrowed, setBorrowed] = useState<ScanConfirmation | null>(null);
@@ -72,8 +77,10 @@ export default function BorrowScreen() {
           </View>
         ) : (
           <>
+            {scanFor ? <InlineNotice message={`Approved request: ${scanFor}`} tone="info" /> : null}
             <QRScanner
               key={scannerKey}
+              initialMode={startMode}
               variant="dark"
               purpose="checkout"
               actionLabel="Confirm borrow"

@@ -24,6 +24,8 @@ export interface LabRequest {
   borrow_type: BorrowType | null;
   item_id: number | null;
   item_name: string | null;
+  // The requested item is a kit box (picked from a list, not scanned by QR).
+  item_is_kit: boolean;
   lab_id: number | null;
   lab_name: string | null;
   timetable_id: number | null;

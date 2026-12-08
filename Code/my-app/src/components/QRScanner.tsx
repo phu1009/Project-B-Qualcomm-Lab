@@ -65,6 +65,8 @@ interface QRScannerProps {
   onConfirm: (confirmation: ScanConfirmation) => void;
   // 'dark': full-screen scan page from the design (black, red corner brackets).
   variant?: 'light' | 'dark';
+  // Checkout only: the tab to open on, e.g. 'kit' when an approved request is for a kit.
+  initialMode?: ScanMode;
 }
 
 // Red corner brackets and a moving red line over the camera (design: scan screen).
@@ -91,7 +93,7 @@ function ScanFrame() {
 }
 
 type ScannerPhase = 'scanning' | 'resolving' | 'polling' | 'official' | 'complete';
-type ScanMode = 'single' | 'kit';
+export type ScanMode = 'single' | 'kit';
 
 interface ScanTarget extends ResolvedUnit {
   // Absent for a kit picked from the list and for kit returns.
@@ -194,6 +196,7 @@ export function QRScanner({
   error,
   onConfirm,
   variant = 'light',
+  initialMode,
 }: QRScannerProps) {
   const dark = variant === 'dark';
   const secondary = dark ? 'outline-light' : 'secondary';
@@ -204,9 +207,10 @@ export function QRScanner({
   // Outside class without an approved request: offer the request form for this item.
   const [requestItemId, setRequestItemId] = useState<number | null>(null);
   const initialTarget = purpose === 'return' ? kitReturnTarget(reservation) : null;
-  const [mode, setMode] = useState<ScanMode>(initialTarget ? 'kit' : 'single');
+  const startMode: ScanMode = initialTarget ? 'kit' : purpose === 'checkout' && initialMode ? initialMode : 'single';
+  const [mode, setMode] = useState<ScanMode>(startMode);
   const [kits, setKits] = useState<AvailableKit[]>([]);
-  const [kitsLoading, setKitsLoading] = useState(false);
+  const [kitsLoading, setKitsLoading] = useState(purpose === 'checkout' && startMode === 'kit');
   const [kitsError, setKitsError] = useState<string | null>(null);
   const [target, setTarget] = useState<ScanTarget | null>(initialTarget);
   const [phase, setPhase] = useState<ScannerPhase>(initialTarget ? 'polling' : 'scanning');
@@ -290,6 +294,21 @@ export function QRScanner({
     } finally {
       setKitsLoading(false);
     }
+  }, []);
+
+  // Opened straight on the Kit tab (Scan now on an approved kit request): list the kits at once.
+  useEffect(() => {
+    if (purpose !== 'checkout' || startMode !== 'kit') return undefined;
+    let active = true;
+    getAvailableKitsApi()
+      .then((list) => { if (active) setKits(list); })
+      .catch((loadError) => {
+        if (active) setKitsError(getErrorMessage(loadError, 'Could not load available kits.'));
+      })
+      .finally(() => { if (active) setKitsLoading(false); });
+    return () => { active = false; };
+    // Only on the first render: later tab changes load the kits themselves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Kits have no QR sticker: for checkout the student picks the box from the list.

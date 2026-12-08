@@ -10,6 +10,28 @@ import * as st from './adminStyles.js'
 const RED = '#d02933'
 const displayName = (name) => (name ?? '').replace(/-/g, ' ')
 
+// Units whose sticker the admin started to change, as { unitId: old sticker }. Kept in
+// sessionStorage so that after a reload, or coming back to this page, the admin is told
+// that no new sticker was saved and the old one is still in use.
+const PENDING_KEY = 'qr-sticker-change'
+const readPending = () => {
+  try { return JSON.parse(sessionStorage.getItem(PENDING_KEY) || '{}') } catch { return {} }
+}
+const writePending = (pending) => {
+  try {
+    if (Object.keys(pending).length) sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending))
+    else sessionStorage.removeItem(PENDING_KEY)
+  } catch { /* storage unavailable: the message after a reload is skipped */ }
+}
+const markPending = (unitId, oldToken) => writePending({ ...readPending(), [unitId]: oldToken })
+const clearPending = (unitId) => {
+  const pending = readPending()
+  delete pending[unitId]
+  writePending(pending)
+}
+const keptMessage = (unit, oldToken) =>
+  `No new sticker was scanned for ${fmtUnitId(unit.item_id, unit.id)}: it still uses ${oldToken}.`
+
 // Kits have no sticker (students pick them from a list), so only single items are listed.
 const singleOnly = (rows) => rows.filter((r) => r.kit_type_id === null)
 
@@ -85,9 +107,10 @@ function ScanModal({ unit, onClose, onSaved }) {
     setError(null)
     try {
       const res = await setUnitQrTokenApi(unit.id, raw.trim())
+      clearPending(unit.id)
       addToast(`${displayName(unit.item_name)}: sticker ${res.data.qr_token} registered`, 'success')
       onSaved()
-      onClose()
+      onClose(true)
     } catch (e) {
       setError(e.message)
       setBusy(false)
@@ -107,7 +130,7 @@ function ScanModal({ unit, onClose, onSaved }) {
               </div>
             </div>
           </div>
-          <button type="button" onClick={onClose} style={modal.close} aria-label="Close">
+          <button type="button" onClick={() => onClose(false)} style={modal.close} aria-label="Close">
             <TbX size={20} />
           </button>
         </div>
@@ -139,6 +162,8 @@ function ScanModal({ unit, onClose, onSaved }) {
 // Register the QR sticker on each physical unit: scan it with the webcam, or paste
 // the sticker's link (https://q.me-qr.com/<8 characters>) or just the 8 characters.
 // The server checks it and refuses a sticker already used on another unit.
+// Change keeps the old sticker until a new one is saved; Delete removes it (the unit then
+// needs a new sticker before students can scan it).
 function UnitRow({ unit, onSaved, onScan }) {
   const addToast = useToast()
   const [value, setValue] = useState('')
@@ -152,11 +177,42 @@ function UnitRow({ unit, onSaved, onScan }) {
     setError(null)
     try {
       const res = await setUnitQrTokenApi(unit.id, value.trim())
+      clearPending(unit.id)
       addToast(`${fmtUnitId(unit.item_id, unit.id)}: sticker ${res.data.qr_token} registered`, 'success')
       setValue('')
       onSaved()
     } catch (e) {
       setError(e.message)
+    } finally { setBusy(false) }
+  }
+
+  const startChange = () => {
+    markPending(unit.id, unit.qr_token)
+    setEditing(true)
+  }
+
+  const cancelChange = () => {
+    clearPending(unit.id)
+    setEditing(false)
+    setValue('')
+    setError(null)
+    addToast(keptMessage(unit, unit.qr_token), 'info', 6000)
+  }
+
+  const remove = async () => {
+    const label = fmtUnitId(unit.item_id, unit.id)
+    const after = unit.status === 'Borrowed'
+      ? 'This unit is on loan and its borrower scans the sticker to return it: give it a new sticker before then.'
+      : 'Students cannot borrow this unit until it has a sticker again.'
+    if (!confirm(`Delete sticker ${unit.qr_token} from ${label}? ${after}`)) return
+    setBusy(true)
+    try {
+      await setUnitQrTokenApi(unit.id, null)
+      clearPending(unit.id)
+      addToast(`${label}: sticker ${unit.qr_token} deleted. Scan a new one.`, 'success')
+      onSaved()
+    } catch (e) {
+      addToast(e.message, 'error')
     } finally { setBusy(false) }
   }
 
@@ -173,7 +229,10 @@ function UnitRow({ unit, onSaved, onScan }) {
               <TbCircleCheck size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
               {unit.qr_token}
             </span>
-            <button type="button" style={st.outlineBtn} onClick={() => setEditing(true)}>Change</button>
+            <button type="button" style={st.outlineBtn} onClick={startChange} disabled={busy}>Change</button>
+            <button type="button" style={st.dangerBtn} onClick={() => void remove()} disabled={busy}>
+              {busy ? 'Deleting…' : 'Delete'}
+            </button>
           </div>
         ) : (
           <>
@@ -189,7 +248,15 @@ function UnitRow({ unit, onSaved, onScan }) {
                 aria-label={`QR sticker for unit ${unit.id}`}
               />
               <button style={st.primaryBtn} disabled={busy || !value.trim()} type="submit">Save</button>
+              {unit.qr_token ? (
+                <button type="button" style={st.outlineBtn} onClick={cancelChange} disabled={busy}>Cancel</button>
+              ) : null}
             </form>
+            {unit.qr_token ? (
+              <div style={{ ...st.muted, marginTop: 6 }}>
+                Still using sticker <b>{unit.qr_token}</b> until a new one is saved.
+              </div>
+            ) : null}
             {error ? <div style={{ color: '#dc2626', fontSize: 13, marginTop: 6 }} role="alert">{error}</div> : null}
           </>
         )}
@@ -215,7 +282,17 @@ export default function QrTokens() {
   useEffect(() => {
     let active = true
     Promise.all([getAllUnits(), getItemsApi()])
-      .then(([u, i]) => { if (active) { setUnits(singleOnly(u)); setItems(singleOnly(i.data)) } })
+      .then(([u, i]) => {
+        if (!active) return
+        setUnits(singleOnly(u))
+        setItems(singleOnly(i.data))
+        // A Change left unfinished (page reloaded or left): its old sticker is still the one in use.
+        for (const [id, oldToken] of Object.entries(readPending())) {
+          const unit = u.find((x) => String(x.id) === id)
+          if (unit && unit.qr_token === oldToken) addToast(keptMessage(unit, oldToken), 'info', 8000)
+        }
+        writePending({})
+      })
       .catch((e) => addToast(e.message, 'error'))
     getLabsApi().then((r) => { if (active) setLabs(r.data) }).catch(() => {})
     return () => { active = false }
@@ -264,7 +341,14 @@ export default function QrTokens() {
       )}
 
       {scanning ? (
-        <ScanModal unit={scanning} onClose={() => setScanning(null)} onSaved={fetchData} />
+        <ScanModal
+          unit={scanning}
+          onSaved={fetchData}
+          onClose={(saved) => {
+            if (!saved && scanning.qr_token) addToast(keptMessage(scanning, scanning.qr_token), 'info', 6000)
+            setScanning(null)
+          }}
+        />
       ) : null}
     </div>
   )

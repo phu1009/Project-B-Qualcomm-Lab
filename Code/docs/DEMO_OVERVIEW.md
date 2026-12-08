@@ -88,7 +88,8 @@ optional note.
   `/admin/requests`. `PATCH /api/requests/:id/decision { decision, reason }`; a denial needs a
   reason and ends the request. The requester can cancel (`PATCH /:id/cancel`).
 - Output when every step approves: a `borrow_permissions` row (item or lab, start–end), and the
-  requester is notified. Borrowing inside that window then works (flow 3).
+  requester is notified. Borrowing inside that window then works (flow 3): **Scan now** on the
+  approved request opens the scanner directly (on the Kit tab for a kit; `item_is_kit` in the list).
 - A chosen teacher must have logged in at least once, or they cannot approve.
 
 ## 6. Catalog and watch (app → Catalog)
@@ -152,7 +153,7 @@ in memory only. (`attendance_tokens` held the earlier phone-shown codes and is n
 | Dashboard | Counts, including returns to check |
 | Classes | Create / edit classes, pick the teacher |
 | Inventory | Items and units |
-| QR stickers | Units without a QR (`?missing_qr=true`); set a unit's QR link (`PUT /api/admin/item-units/:id/qr-token`) |
+| QR stickers | Units without a QR (`?missing_qr=true`); set a unit's QR link (`PUT /api/admin/item-units/:id/qr-token`); **Delete** clears it (`{ qr: null }`); a **Change** left without a new sticker (Cancel, closing the scan window, a reload) keeps the old one and says so |
 | Reservations | All loans, overdue shown (`is_overdue`) |
 | Returns to check | Flow 4 |
 | Requests | Flow 5, admin step |

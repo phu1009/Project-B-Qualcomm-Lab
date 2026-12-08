@@ -55,6 +55,26 @@ function RequestCard({ request, focused, onLayout, children }: {
   );
 }
 
+// An approved request is a time window in which its requester may borrow. Scan now opens
+// the scanner straight away (on the Kit tab for a kit box) instead of going back home first.
+function ScanNow({ request, now }: { request: LabRequest; now: number }) {
+  if (request.status !== 'approved' || now >= Date.parse(request.ends_at)) return null;
+  const upcoming = now < Date.parse(request.starts_at);
+  const scanFor = request.kind === 'lab_usage'
+    ? `any item in ${request.lab_name ?? 'the lab'}`
+    : request.item_name ?? 'the requested item';
+  const open = () => router.push({
+    pathname: '/items',
+    params: { mode: request.item_is_kit ? 'kit' : 'single', scan: scanFor },
+  });
+  return (
+    <View style={{ gap: 6 }}>
+      <AppButton label="Scan now" icon="scan-outline" onPress={open} disabled={upcoming} />
+      {upcoming ? <Text style={s.detail}>You can borrow from {when(request.starts_at)}.</Text> : null}
+    </View>
+  );
+}
+
 function DecisionBox({ request, onDone }: { request: LabRequest; onDone: () => void }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState<'approve' | 'deny' | null>(null);
@@ -99,6 +119,8 @@ export default function RequestsScreen() {
   const [mine, setMine] = useState<LabRequest[] | null>(null);
   const [toApprove, setToApprove] = useState<LabRequest[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // When the list was loaded: decides which approved requests can be scanned now.
+  const [loadedAt, setLoadedAt] = useState(0);
   // Opened from a notification: that request is outlined and scrolled to.
   const { focusId, scrollRef, onFocusLayout } = useFocusTarget();
   const focusProps = (r: LabRequest) =>
@@ -112,6 +134,7 @@ export default function RequestsScreen() {
         isTeacher ? getRequestsToApproveApi() : Promise.resolve({ data: [], total: 0 }),
       ]);
       setMine(own.data);
+      setLoadedAt(Date.now());
       setToApprove(waiting.data);
     } catch (e) {
       setError(getErrorMessage(e, 'Could not load requests.'));
@@ -153,6 +176,7 @@ export default function RequestsScreen() {
             {r.status === 'pending' ? (
               <AppButton label="Cancel request" onPress={() => void cancel(r.id)} variant="secondary" />
             ) : null}
+            <ScanNow request={r} now={loadedAt} />
           </RequestCard>
         ))}
         <Text style={s.description}>
