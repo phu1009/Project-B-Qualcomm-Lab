@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Brand, Radius } from '@/constants/brand';
 import { useUnreadCount } from '@/features/notifications/useUnreadCount';
+import { pressedLook } from '@/components/ui/pressedLook';
 
 // Official Swinburne logo (black + red block), cropped from the university's logo.
 const SWINBURNE_LOGO = require('../../../assets/images/swinburne-logo.png');
@@ -36,7 +37,7 @@ export function AppHeader() {
         accessibilityRole="button"
         accessibilityLabel={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
         onPress={() => router.push('/notifications')}
-        style={({ pressed }) => [styles.bell, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.bell, pressed && pressedLook]}
       >
         <Ionicons name="notifications-outline" size={22} color="#ffffff" />
         {unread > 0 ? (
@@ -92,7 +93,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: Brand.red,
   },
-  pressed: { opacity: 0.85 },
   badge: {
     position: 'absolute',
     top: -6,

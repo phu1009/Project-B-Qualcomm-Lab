@@ -7,7 +7,7 @@ import {
   handleGetItems, handleAddItem, handleUpdateItem, handleDeleteItem,
   handleGetItemUnits, handleAddItemUnit, handleUpdateItemUnit, handleDeleteItemUnit,
   handleSetItemUnitQrToken, handleGetUserFace, handleGetTeachers, handleDeleteUserFace,
-  handleGetFaces, handleGetAccounts, handleCreateAccount, handleResetAccountPassword,
+  handleGetFaces, handleGetAccounts, handleCreateAccount, handleResetAccountPassword, handleDeleteAccount,
   handleGetStudentClasses, handleEnrolStudent, handleUnenrolStudent,
   handleGetAllReservations, handleGetReservationDetail,
   handleGetPendingReturns, handleVerifyReturn, handleReportIssue,
@@ -51,6 +51,7 @@ router.put('/item-units/:id/qr-token', admin,     handleSetItemUnitQrToken);
 router.get('/accounts',             admin,           handleGetAccounts);
 router.post('/accounts',            admin,           handleCreateAccount);
 router.patch('/accounts/:id/password', admin,        handleResetAccountPassword);
+router.delete('/accounts/:id',      admin,           handleDeleteAccount);
 router.get('/accounts/:id/classes', admin,           handleGetStudentClasses);
 router.get('/faces',                admin,           handleGetFaces);
 router.get('/users/:id/face',       admin,           handleGetUserFace);

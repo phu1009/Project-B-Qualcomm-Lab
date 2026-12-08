@@ -71,6 +71,11 @@ export const saveReturnPhoto = async (reservationId, imageB64, { official }) => 
   for (const row of dropped) await unlinkQuietly(filePath(row.file_name));
 };
 
+// Files of return_photos rows already deleted.
+export const removeReturnPhotoFiles = async (fileNames) => {
+  for (const name of fileNames) await unlinkQuietly(filePath(name));
+};
+
 export const hasReturnPhoto = async (db, reservationId) => {
   const { rows } = await db.query('SELECT 1 FROM return_photos WHERE reservation_id = $1 LIMIT 1', [reservationId]);
   return rows.length > 0;

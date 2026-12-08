@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ComponentProps } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import type { TimetableClass } from '@/api/timetable.api';
@@ -19,18 +19,22 @@ import {
   timeline,
 } from './schedule';
 import { useStudentTimetable } from './useStudentTimetable';
+import { useFocusTarget } from '@/features/notifications/useFocusTarget';
+import { pressedLook } from '@/components/ui/pressedLook';
 
 type View_ = 'cards' | 'timelines';
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
 const STATE_LABEL = { live: 'IN CLASS NOW', upcoming: 'UPCOMING', ended: 'ENDED', 'other-day': 'WEEKLY' } as const;
 
-function ClassCard({ cls, isToday }: { cls: TimetableClass; isToday: boolean }) {
+function ClassCard({ cls, isToday, focused, onLayout }: {
+  cls: TimetableClass; isToday: boolean; focused?: boolean; onLayout?: (event: LayoutChangeEvent) => void;
+}) {
   const state = isToday ? classState(cls) : 'other-day';
   const live = state === 'live';
 
   return (
-    <View style={s.classCard}>
+    <View style={[s.classCard, focused && s.classCardFocused]} onLayout={onLayout}>
       <View style={s.tagRow}>
         <View style={s.tagRed}><Text style={s.tagRedText}>{STATE_LABEL[state]}</Text></View>
         {live ? (
@@ -38,7 +42,7 @@ function ClassCard({ cls, isToday }: { cls: TimetableClass; isToday: boolean }) 
             accessibilityRole="button"
             accessibilityLabel="Check in to this class"
             onPress={() => router.push('/check-in')}
-            style={s.tagGreen}
+            style={({ pressed }) => [s.tagGreen, pressed && pressedLook]}
           >
             <Text style={s.tagGreenText}>Live check-in ready</Text>
           </Pressable>
@@ -82,7 +86,7 @@ function Timeline({ dayClasses, isToday }: { dayClasses: TimetableClass[]; isTod
           key={`class-${entry.cls.id}`}
           accessibilityRole="button"
           onPress={() => router.push('/items')}
-          style={[s.slotClass, entry.live && s.slotClassLive]}
+          style={({ pressed }) => [s.slotClass, entry.live && s.slotClassLive, pressed && pressedLook]}
         >
           <Text style={s.slotClassTime}>{hhmm(entry.cls.start_time)} - {hhmm(entry.cls.end_time)}</Text>
           <Text style={s.slotClassText}>Course: {entry.cls.course_name}</Text>
@@ -95,7 +99,7 @@ function Timeline({ dayClasses, isToday }: { dayClasses: TimetableClass[]; isTod
 
 function QuickAction({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [s.quick, pressed && s.pressed]}>
+    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [s.quick, pressed && pressedLook]}>
       <View style={s.quickIcon}><Ionicons name={icon} size={20} color={Brand.red} /></View>
       <Text style={s.quickText}>{label}</Text>
     </Pressable>
@@ -107,9 +111,14 @@ export default function HomeScreen() {
   const { classes, loading, error, refetch } = useStudentTimetable();
   const week = useMemo(() => currentWeek(), []);
   const today = week.find((d) => d.isToday) ?? week[0];
-  const [selected, setSelected] = useState(today.dayOfWeek);
+  const [picked, setSelected] = useState<number | null>(null);
   const [mode, setMode] = useState<View_>('cards');
   const [, setTick] = useState(0);
+  // Opened from a class notification: that class's day (until another day is
+  // picked), its card outlined and scrolled to.
+  const { focusId, scrollRef, onFocusLayout } = useFocusTarget();
+  const focusDay = classes.find((c) => c.id === focusId)?.day_of_week;
+  const selected = picked ?? focusDay ?? today.dayOfWeek;
 
   // Re-render on focus so "In class now" / check-in tags follow the clock.
   useFocusEffect(useCallback(() => setTick((n) => n + 1), []));
@@ -121,6 +130,7 @@ export default function HomeScreen() {
   return (
     <StudentShell
       tab="home"
+      scrollRef={scrollRef}
       showProfile
       refreshControl={<RefreshControl refreshing={false} onRefresh={refetch} tintColor={Brand.red} />}
     >
@@ -143,7 +153,7 @@ export default function HomeScreen() {
               accessibilityRole="tab"
               accessibilityState={{ selected: mode === value }}
               onPress={() => setMode(value)}
-              style={[s.toggleItem, mode === value && s.toggleItemOn]}
+              style={({ pressed }) => [s.toggleItem, mode === value && s.toggleItemOn, pressed && pressedLook]}
             >
               <Text style={s.toggleText}>{value === 'cards' ? 'Cards' : 'Timelines'}</Text>
             </Pressable>
@@ -161,7 +171,7 @@ export default function HomeScreen() {
               accessibilityState={{ selected: on }}
               accessibilityLabel={`${DAY_SHORT[day.dayOfWeek]} ${day.date.getDate()}`}
               onPress={() => setSelected(day.dayOfWeek)}
-              style={[s.day, on && s.dayOn]}
+              style={({ pressed }) => [s.day, on && s.dayOn, pressed && pressedLook]}
             >
               <Text style={s.dayName}>{DAY_SHORT[day.dayOfWeek]}</Text>
               <Text style={s.dayNum}>{day.date.getDate()}</Text>
@@ -192,7 +202,15 @@ export default function HomeScreen() {
             onPress={() => router.push('/request-new')} />
         </View>
       ) : (
-        dayClasses.map((cls) => <ClassCard key={cls.id} cls={cls} isToday={selectedDay.isToday} />)
+        dayClasses.map((cls) => (
+          <ClassCard
+            key={cls.id}
+            cls={cls}
+            isToday={selectedDay.isToday}
+            focused={cls.id === focusId}
+            onLayout={cls.id === focusId ? onFocusLayout : undefined}
+          />
+        ))
       )}
 
       <View style={s.quickRow}>

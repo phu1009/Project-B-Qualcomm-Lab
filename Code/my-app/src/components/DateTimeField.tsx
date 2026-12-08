@@ -3,6 +3,7 @@ import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { Colors, Spacing } from '@/constants/theme';
 import { Brand } from '@/constants/brand';
+import { pressedLook } from '@/components/ui/pressedLook';
 
 interface DateTimeFieldProps {
   label: string;
@@ -66,7 +67,7 @@ export function DateTimeField({ label, value, onChange, minimumDate }: DateTimeF
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${display(value)}. Change`}
         onPress={() => (Platform.OS === 'android' ? openAndroid() : setIosOpen((open) => !open))}
-        style={styles.input}
+        style={({ pressed }) => [styles.input, pressed && pressedLook]}
       >
         <Text style={styles.value}>{display(value)}</Text>
       </Pressable>
@@ -85,7 +86,7 @@ export function DateTimeField({ label, value, onChange, minimumDate }: DateTimeF
           <Pressable
             accessibilityRole="button"
             onPress={() => setIosOpen(false)}
-            style={({ pressed }) => [styles.done, pressed && { opacity: 0.85 }]}
+            style={({ pressed }) => [styles.done, pressed && pressedLook]}
           >
             <Text style={styles.doneText}>Done</Text>
           </Pressable>

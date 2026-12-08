@@ -75,3 +75,10 @@ export const pruneUnattachedPdfs = async () => {
   }
   return rows.length;
 };
+
+// Files of request_attachments rows already deleted.
+export const removePdfFiles = async (ids) => {
+  for (const id of ids) {
+    try { await fs.promises.unlink(filePath(id)); } catch { /* already gone */ }
+  }
+};

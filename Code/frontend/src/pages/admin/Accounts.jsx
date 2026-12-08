@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { getAccountsApi, createAccountApi, getClassesApi, resetAccountPasswordApi } from '../../api/admin.api.js'
+import { getAccountsApi, createAccountApi, getClassesApi, resetAccountPasswordApi, deleteAccountApi } from '../../api/admin.api.js'
 import { useToast } from '../../components/Toast.jsx'
 import Loading from '../../components/Loading.jsx'
 import * as st from './adminStyles.js'
@@ -21,7 +21,8 @@ const generatePassword = () => {
 // a new teacher is picked as a class's teacher on the Classes page. A course that runs
 // in several sessions lists each one with its day, time, teacher and class id, and two
 // sessions at the same time cannot both be picked. Classes (per student) changes the
-// enrolment later; Reset password gives an account a new password.
+// enrolment later; Reset password gives an account a new password; Delete removes the
+// account and everything that is theirs (refused while they have an item out).
 export default function Accounts() {
   const addToast = useToast()
   const [accounts, setAccounts] = useState(null)
@@ -54,6 +55,23 @@ export default function Accounts() {
       await resetAccountPasswordApi(resetting.id, resetting.password)
       setNewPassword(resetting)
       setResetting(null)
+      fetchAccounts()
+    } catch (err) { addToast(err.message, 'error') }
+  }
+
+  const removeAccount = async (a) => {
+    const what = a.role === 'teacher'
+      ? 'Their classes will have no teacher, and requests waiting for their approval are cancelled.'
+      : 'Their loan history, requests, face and check-ins are deleted too.'
+    const after = a.source === 'admin'
+      ? 'They will not be able to log in again.'
+      : 'They are in the school directory: logging in again gives them a new, empty account.'
+    if (!confirm(`Delete the account ${a.id}? ${what} ${after} This cannot be undone.`)) return
+    try {
+      await deleteAccountApi(a.id)
+      addToast(`Account ${a.id} deleted`, 'success')
+      if (resetting?.id === a.id) setResetting(null)
+      if (newPassword?.id === a.id) setNewPassword(null)
       fetchAccounts()
     } catch (err) { addToast(err.message, 'error') }
   }
@@ -221,6 +239,9 @@ export default function Accounts() {
                         : null}
                       {a.has_account
                         ? <button type="button" style={st.outlineBtn} onClick={() => setResetting({ id: a.id, password: generatePassword() })}>Reset password</button>
+                        : null}
+                      {a.has_account
+                        ? <button type="button" style={st.dangerBtn} onClick={() => removeAccount(a)}>Delete</button>
                         : null}
                     </div>
                   )}

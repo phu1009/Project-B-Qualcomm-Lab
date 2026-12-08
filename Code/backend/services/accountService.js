@@ -10,6 +10,12 @@ import { pool } from '../config/db.js';
 import { AppError } from '../utils/AppError.js';
 import { getMockUser, getMockUsers } from './mockDirectory.js';
 import { classLabel } from './enrolmentService.js';
+import { notify } from './notifications.js';
+import { removeFaceFiles } from './faceStorage.js';
+import { removeReturnPhotoFiles } from './returnPhotos.js';
+import { removeCheckoutPhotos } from './checkoutPhotos.js';
+import { removePdfFiles } from './requestFiles.js';
+import { endUserSessions } from '../config/session.js';
 
 const ID_PATTERN = /^[A-Za-z0-9._-]{2,32}$/;
 const ROLES = new Set(['student', 'teacher']);
@@ -130,4 +136,102 @@ export const resetAccountPassword = async (rawId, password) => {
   if (!rowCount)
     throw new AppError(`${id} has no account yet: the first login sets the password`, 404);
   return { id };
+};
+
+// Deletes a student or teacher account and everything that is theirs: loans (with
+// their scans and photos), requests and PDFs, face, check-ins, notifications,
+// watches, class places. Refused while they still have an item out.
+// A teacher's classes stay, with no teacher; requests still waiting for that
+// teacher's approval are cancelled and the requester is told.
+// A directory person gets a new, empty account if they log in again; an
+// admin-made account is gone for good.
+export const deleteAccount = async (rawId) => {
+  const id = typeof rawId === 'string' ? rawId.trim() : '';
+  const client = await pool.connect();
+  let files;
+  let cancelled = 0;
+  let classesFreed = 0;
+  let loansDeleted = 0;
+  try {
+    await client.query('BEGIN');
+    const { rows: [user] } = await client.query(
+      `SELECT u.id, r.name AS role FROM users u JOIN roles r ON r.id = u.role_id
+        WHERE u.id = $1 FOR UPDATE OF u`,
+      [id],
+    );
+    if (!user) throw new AppError(`${id} has no account`, 404);
+    if (!ROLES.has(user.role)) throw new AppError('Only student and teacher accounts can be deleted here', 403);
+
+    const { rows: [{ open }] } = await client.query(
+      'SELECT COUNT(*)::int AS open FROM reservations WHERE user_id = $1 AND actual_return_date IS NULL',
+      [id],
+    );
+    if (open) throw new AppError(
+      `${id} still has ${open} item${open === 1 ? '' : 's'} out: return ${open === 1 ? 'it' : 'them'} first`,
+      409, 'has_loans');
+
+    const loanIds = (await client.query('SELECT id FROM reservations WHERE user_id = $1', [id]))
+      .rows.map((row) => row.id);
+    const list = async (sql, params) => (await client.query(sql, params)).rows.map((row) => row.f);
+    files = {
+      faces: await list('SELECT file_name AS f FROM user_faces WHERE user_id = $1', [id]),
+      returnPhotos: await list('SELECT file_name AS f FROM return_photos WHERE reservation_id = ANY($1::int[])', [loanIds]),
+      scanPhotos: await list(
+        `SELECT photo_file AS f FROM single_item_scans
+          WHERE photo_file IS NOT NULL AND (user_id = $1 OR reservation_id = ANY($2::int[]))
+         UNION
+         SELECT photo_file FROM kit_scans
+          WHERE photo_file IS NOT NULL AND (user_id = $1 OR reservation_id = ANY($2::int[]))`,
+        [id, loanIds]),
+      pdfs: await list('SELECT id::text AS f FROM request_attachments WHERE uploader_id = $1', [id]),
+    };
+
+    if (user.role === 'teacher') {
+      // Requests waiting on this teacher's step can never be decided now.
+      const { rows: stuck } = await client.query(
+        `UPDATE requests r SET status = 'cancelled', decided_at = NOW()
+          WHERE r.status = 'pending' AND r.requester_id <> $1
+            AND EXISTS (SELECT 1 FROM request_approvals ra
+                         WHERE ra.request_id = r.id AND ra.approver_role = 'teacher'
+                           AND ra.approver_id = $1 AND ra.status = 'pending')
+         RETURNING r.id, r.requester_id`,
+        [id],
+      );
+      for (const row of stuck)
+        await notify(client, [row.requester_id], {
+          type: 'request_denied',
+          title: 'Request cancelled',
+          body: `The teacher who had to approve it (${id}) no longer has an account. Send a new request if you still need it.`,
+          data: { request_id: row.id },
+        });
+      cancelled = stuck.length;
+      classesFreed = (await client.query('UPDATE timetable SET teacher_id = NULL WHERE teacher_id = $1', [id])).rowCount;
+    }
+
+    await client.query(
+      'DELETE FROM single_item_scans WHERE user_id = $1 OR reservation_id = ANY($2::int[])', [id, loanIds]);
+    await client.query(
+      'DELETE FROM kit_scans WHERE user_id = $1 OR reservation_id = ANY($2::int[])', [id, loanIds]);
+    loansDeleted = (await client.query('DELETE FROM reservations WHERE id = ANY($1::int[])', [loanIds])).rowCount;
+    await client.query('DELETE FROM timetable_user WHERE user_id = $1', [id]);
+    // The rest (requests, PDFs, face, check-ins, notifications, watches, windows) cascades.
+    await client.query('DELETE FROM users WHERE id = $1', [id]);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  // Files only once the rows are gone for sure.
+  await removeFaceFiles(files.faces);
+  await removeReturnPhotoFiles(files.returnPhotos);
+  await removeCheckoutPhotos(files.scanPhotos);
+  await removePdfFiles(files.pdfs);
+  const sessionsEnded = await endUserSessions(id);
+  return {
+    id, loans_deleted: loansDeleted, requests_cancelled: cancelled,
+    classes_without_teacher: classesFreed, sessions_ended: sessionsEnded,
+  };
 };

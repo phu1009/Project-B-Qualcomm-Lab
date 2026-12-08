@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Brand, Radius } from '@/constants/brand';
+import { pressedLook } from '@/components/ui/pressedLook';
 
 export type NavTab = 'home' | 'history' | null;
 
@@ -18,7 +19,7 @@ function Tab({ label, icon, active, onPress }: {
       accessibilityState={{ selected: active }}
       accessibilityLabel={label}
       onPress={onPress}
-      style={[styles.tab, active && styles.tabActive]}
+      style={({ pressed }) => [styles.tab, active && styles.tabActive, pressed && pressedLook]}
     >
       <Ionicons name={icon} size={22} color={active ? '#ffffff' : '#8C8C96'} />
       <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
@@ -51,7 +52,7 @@ export function BottomNav({ active }: { active: NavTab }) {
         accessibilityRole="button"
         accessibilityLabel="Scan a QR code to borrow"
         onPress={() => router.push('/items')}
-        style={({ pressed }) => [styles.scan, pressed && styles.scanPressed]}
+        style={({ pressed }) => [styles.scan, pressed && pressedLook]}
       >
         <Ionicons name="scan-outline" size={30} color="#ffffff" />
       </Pressable>
@@ -112,8 +113,5 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
-  },
-  scanPressed: {
-    backgroundColor: Brand.redDark,
   },
 });

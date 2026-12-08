@@ -16,7 +16,7 @@ import { getUserFace, deleteUserFaces }                  from '../services/faceS
 import { listTeachers }                                  from '../services/people.js';
 import { readReturnPhoto }                               from '../services/returnPhotos.js';
 import { readCheckoutPhoto }                             from '../services/checkoutPhotos.js';
-import { createAccount, listAccounts, resetAccountPassword } from '../services/accountService.js';
+import { createAccount, deleteAccount, listAccounts, resetAccountPassword } from '../services/accountService.js';
 import { listClassesForStudent, enrolStudent, unenrolStudent } from '../services/enrolmentService.js';
 import { updateUnitAndNotify }                           from '../services/watchService.js';
 import fs                                                from 'fs';
@@ -223,6 +223,13 @@ export const handleResetAccountPassword = async (req, res, next) => {
   try {
     const result = await resetAccountPassword(req.params.id, req.body?.password);
     return res.json({ message: `Password of ${result.id} updated`, data: result });
+  } catch (err) { next(err); }
+};
+
+export const handleDeleteAccount = async (req, res, next) => {
+  try {
+    const result = await deleteAccount(req.params.id);
+    return res.json({ message: `${result.id} deleted`, data: result });
   } catch (err) { next(err); }
 };
 

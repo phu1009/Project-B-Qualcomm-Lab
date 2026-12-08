@@ -13,6 +13,7 @@ import { InlineNotice } from '@/components/ui/InlineNotice';
 import { DateTimeField } from '@/components/DateTimeField';
 import { useAuth } from '@/context/AuthContext';
 import { screenStyles as s } from '@/features/shared/screen.styles';
+import { pressedLook } from '@/components/ui/pressedLook';
 
 type Kind = 'lab_usage' | 'borrow';
 type StudentBorrowType = 'personal' | 'coursework' | 'extracurricular';
@@ -28,7 +29,7 @@ function Chip({ label, selected, disabled, onPress }: {
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={[s.chip, selected && s.chipSelected, disabled && { opacity: 0.45 }]}
+      style={({ pressed }) => [s.chip, selected && s.chipSelected, disabled && { opacity: 0.45 }, pressed && pressedLook]}
     >
       <Text style={[s.chipText, selected && s.chipTextSelected]}>{label}</Text>
     </Pressable>

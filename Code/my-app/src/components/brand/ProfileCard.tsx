@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/context/AuthContext';
 import { Brand, Radius, initialsOf } from '@/constants/brand';
+import { pressedLook } from '@/components/ui/pressedLook';
 
 // Black card with the signed-in user and the Log out button (design: Home).
 export function ProfileCard() {
@@ -26,7 +27,7 @@ export function ProfileCard() {
         accessibilityRole="button"
         accessibilityLabel="Log out"
         onPress={() => void logOut()}
-        style={({ pressed }) => [styles.logout, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.logout, pressed && pressedLook]}
       >
         <Ionicons name="log-out-outline" size={17} color="#D5D5DB" />
         <Text style={styles.logoutText}>Log out</Text>
@@ -79,7 +80,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#4A4A52',
   },
-  pressed: { opacity: 0.8 },
   logoutText: {
     color: '#D5D5DB',
     fontSize: 13,

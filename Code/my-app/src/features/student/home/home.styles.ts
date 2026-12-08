@@ -3,7 +3,6 @@ import { Brand, Radius } from '@/constants/brand';
 
 export const homeStyles = StyleSheet.create({
   flex: { flex: 1 },
-  pressed: { opacity: 0.8 },
   hello: {
     color: Brand.ink,
     fontSize: 32,
@@ -101,6 +100,8 @@ export const homeStyles = StyleSheet.create({
     borderRadius: Radius.xl,
     backgroundColor: Brand.black,
   },
+  // The class a notification opened.
+  classCardFocused: { borderWidth: 2.5, borderColor: Brand.red },
   tagRow: {
     flexDirection: 'row',
     alignItems: 'center',

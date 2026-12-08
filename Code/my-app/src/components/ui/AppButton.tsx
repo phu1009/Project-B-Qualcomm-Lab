@@ -2,6 +2,7 @@ import type { ComponentProps } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { buttonStyles } from './app-button.styles';
+import { pressedLook } from './pressedLook';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -49,7 +50,7 @@ export function AppButton({
         buttonStyles.button,
         size === 'sm' && buttonStyles.small,
         buttonStyles[variant],
-        pressed && !isDisabled && buttonStyles.pressed,
+        pressed && !isDisabled && pressedLook,
         isDisabled && buttonStyles.disabled,
       ]}
     >

@@ -1,6 +1,9 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTestDatabase, seed, startFakeModel, startApp, KIOSK_KEY } from './helpers/testEnv.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createTestDatabase, seed, startFakeModel, startApp, KIOSK_KEY, TOKENS, link, returnPhoto } from './helpers/testEnv.js';
+import { returnPhotoDir } from '../services/returnPhotos.js';
 import { upsertClassSlot } from '../services/classSync.js';
 import { resetDemoData } from '../scripts/resetDemo.js';
 
@@ -145,4 +148,64 @@ test('reset:demo keeps admin-made accounts', async () => {
   assert.ok(!result.deletedUsers.includes('survivor'));
   assert.ok(result.deletedUsers.includes('s1'));
   assert.equal((await loginAs('survivor', 'secret1')).status, 200);
+});
+
+const remove = (id, cookie = adminCookie) => app.request('DELETE', `/api/admin/accounts/${id}`, null, cookie);
+
+test('only the admin deletes, and only student or teacher accounts', async () => {
+  const student = await app.login('s2');
+  assert.equal((await remove('s1', student)).status, 403);
+  assert.equal((await remove('nobody')).status, 404);
+  assert.equal((await remove('admin')).status, 403);
+  assert.equal((await q("SELECT 1 FROM users WHERE id IN ('s1', 'admin')")).length, 2);
+});
+
+test('a student with an item out is refused; once returned, they and their history go', async () => {
+  const s1 = await app.login('s1');
+  const [loan] = await q(`INSERT INTO reservations (item_unit_id, user_id, timetable_id, due_at)
+                          VALUES (1, 's1', 1, NOW() + INTERVAL '1 hour') RETURNING id`);
+  assert.equal((await returnPhoto(app, s1, loan.id, link(TOKENS.uno))).status, 200);
+  const [photo] = await q('SELECT file_name FROM return_photos WHERE reservation_id = $1', [loan.id]);
+  const photoFile = path.join(returnPhotoDir(), photo.file_name);
+  assert.ok(fs.existsSync(photoFile));
+
+  const refused = await remove('s1');
+  assert.deepEqual([refused.status, refused.body.code], [409, 'has_loans'], JSON.stringify(refused.body));
+  assert.equal((await q("SELECT 1 FROM users WHERE id = 's1'")).length, 1, 'nothing deleted');
+
+  await q('UPDATE reservations SET actual_return_date = NOW() WHERE id = $1', [loan.id]);
+  const res = await remove('s1');
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.data.loans_deleted, 1);
+  assert.equal((await q("SELECT 1 FROM users WHERE id = 's1'")).length, 0);
+  assert.equal((await q("SELECT 1 FROM reservations WHERE user_id = 's1'")).length, 0);
+  assert.equal((await q("SELECT 1 FROM timetable_user WHERE user_id = 's1'")).length, 0);
+  assert.ok(!fs.existsSync(photoFile), 'the return photo file is removed');
+  assert.equal((await app.request('GET', '/api/notifications', null, s1)).status, 401, 'logged out');
+  assert.equal((await q("SELECT 1 FROM users WHERE id = 's2'")).length, 1, 'others untouched');
+});
+
+test('an admin-made account can be deleted and cannot log in again', async () => {
+  await create({ id: 'gone', role: 'student', password: 'secret1', class_ids: [1] });
+  assert.equal((await remove('gone')).status, 200);
+  assert.equal((await loginAs('gone', 'secret1')).status, 401);
+  assert.ok(!(await list()).some((a) => a.id === 'gone'));
+});
+
+test('deleting a teacher leaves their classes without a teacher and cancels requests waiting on them', async () => {
+  await q("UPDATE timetable SET teacher_id = 't1' WHERE id = 1");
+  const student = await app.login('s1');
+  const at = (m) => new Date(Date.now() + m * 60_000).toISOString();
+  const made = await app.request('POST', '/api/requests', {
+    starts_at: at(10), ends_at: at(130), kind: 'borrow', borrow_type: 'coursework', item_id: 4, timetable_id: 1,
+  }, student);
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+
+  const res = await remove('t1');
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual([res.body.data.requests_cancelled, res.body.data.classes_without_teacher], [1, 1]);
+  assert.equal((await q('SELECT teacher_id FROM timetable WHERE id = 1'))[0].teacher_id, null);
+  assert.equal((await q('SELECT status FROM requests WHERE id = $1', [made.body.data.id]))[0].status, 'cancelled');
+  const [told] = await q("SELECT title FROM notifications WHERE user_id = 's1' AND type = 'request_denied'");
+  assert.equal(told.title, 'Request cancelled');
 });

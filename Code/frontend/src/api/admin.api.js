@@ -126,6 +126,8 @@ export const getAccountsApi = () => client.get('/api/admin/accounts')
 export const createAccountApi = (data) => client.post('/api/admin/accounts', data)
 export const resetAccountPasswordApi = (id, password) =>
   client.patch(`/api/admin/accounts/${encodeURIComponent(id)}/password`, { password })
+// Refused (409) while they still have an item out.
+export const deleteAccountApi = (id) => client.delete(`/api/admin/accounts/${encodeURIComponent(id)}`)
 
 // Enrolment: the admin puts a student in one class session (or takes them out).
 export const getStudentClassesApi = (studentId) =>

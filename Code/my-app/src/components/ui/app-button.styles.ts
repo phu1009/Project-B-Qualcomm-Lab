@@ -44,9 +44,6 @@ export const buttonStyles = StyleSheet.create({
   smallText: {
     fontSize: 13,
   },
-  pressed: {
-    opacity: 0.85,
-  },
   disabled: {
     opacity: 0.5,
   },

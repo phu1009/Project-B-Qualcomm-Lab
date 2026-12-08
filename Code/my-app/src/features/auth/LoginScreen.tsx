@@ -25,6 +25,7 @@ import {
   type BiometricSupport,
 } from '@/utils/rememberedLogin';
 import { authStyles } from './auth.styles';
+import { pressedLook } from '@/components/ui/pressedLook';
 
 export default function LoginScreen() {
   const { user, status, error: sessionError, signIn, refreshUser } = useAuth();
@@ -139,7 +140,11 @@ export default function LoginScreen() {
             <Text style={authStyles.errorText}>
               Could not reach the server: {sessionError}
             </Text>
-            <Pressable accessibilityRole="button" onPress={() => void refreshUser()}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void refreshUser()}
+              style={({ pressed }) => [{ borderRadius: 4 }, pressed && pressedLook]}
+            >
               <Text style={authStyles.link}>Retry</Text>
             </Pressable>
           </View>
@@ -189,6 +194,7 @@ export default function LoginScreen() {
               accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
               hitSlop={10}
               onPress={() => setShowPassword((value) => !value)}
+              style={({ pressed }) => [{ borderRadius: 4 }, pressed && pressedLook]}
             >
               <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={Brand.muted} />
             </Pressable>
@@ -200,7 +206,7 @@ export default function LoginScreen() {
             accessibilityRole="checkbox"
             accessibilityState={{ checked: remember }}
             onPress={() => setRemember((value) => !value)}
-            style={authStyles.checkRow}
+            style={({ pressed }) => [authStyles.checkRow, pressed && pressedLook]}
           >
             <View style={[authStyles.checkbox, remember && authStyles.checkboxOn]}>
               {remember ? <Ionicons name="checkmark" size={14} color="#ffffff" /> : null}
@@ -212,7 +218,7 @@ export default function LoginScreen() {
             accessibilityRole="button"
             accessibilityLabel={`Log in with ${biometricLabel}`}
             onPress={() => void handleBiometric()}
-            style={authStyles.checkRow}
+            style={({ pressed }) => [authStyles.checkRow, pressed && pressedLook]}
           >
             <Ionicons
               name={biometricLabel === 'Face ID' ? 'scan-outline' : 'finger-print'}
@@ -235,7 +241,7 @@ export default function LoginScreen() {
           accessibilityState={{ disabled: submitting }}
           disabled={submitting}
           onPress={() => void handleSubmit()}
-          style={({ pressed }) => [authStyles.button, pressed && authStyles.buttonPressed]}
+          style={({ pressed }) => [authStyles.button, pressed && pressedLook]}
         >
           {submitting ? (
             <ActivityIndicator color="#ffffff" />

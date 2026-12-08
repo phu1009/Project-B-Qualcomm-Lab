@@ -26,6 +26,8 @@ export const screenStyles = StyleSheet.create({
     backgroundColor: '#ffffff',
   },
   cardUnread: { borderColor: Brand.red, backgroundColor: '#FFF7F8' },
+  // The card a notification opened.
+  cardFocused: { borderColor: Brand.red, borderWidth: 2.5 },
   cardTitle: { color: Brand.ink, fontSize: 17, fontWeight: '800' },
   detail: { color: '#3D3D45' },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two, alignItems: 'center' },

@@ -45,6 +45,7 @@ import { Colors, Spacing } from '@/constants/theme';
 import { Brand } from '@/constants/brand';
 import { parseQrToken } from '@/utils/qr';
 import { useCameraOwnership } from './cameraOwner';
+import { pressedLook } from '@/components/ui/pressedLook';
 
 export interface QRScannerHandle {
   // Stops the capture loop, waits for a photo that is still being taken, then
@@ -603,7 +604,7 @@ export function QRScanner({
               accessibilityState={{ selected: mode === value }}
               disabled={busy || target !== null}
               onPress={() => switchMode(value)}
-              style={[styles.modeButton, mode === value && (dark ? styles.modeButtonSelectedDark : styles.modeButtonSelected)]}
+              style={({ pressed }) => [styles.modeButton, mode === value && (dark ? styles.modeButtonSelectedDark : styles.modeButtonSelected), pressed && pressedLook]}
             >
               <Text style={[styles.modeText, mode === value && (dark ? styles.modeTextSelectedDark : styles.modeTextSelected)]}>
                 {value === 'single' ? 'Single item' : 'Kit'}
@@ -631,7 +632,7 @@ export function QRScanner({
               accessibilityRole="button"
               disabled={busy || kitsLoading}
               onPress={() => selectKit(kit)}
-              style={[styles.kitOption, dark && styles.kitOptionDark]}
+              style={({ pressed }) => [styles.kitOption, dark && styles.kitOptionDark, pressed && pressedLook]}
             >
               <Text style={[styles.kitOptionTitle, dark && styles.titleDark]}>{kit.item_name} · Unit {kit.unit_id}</Text>
               <Text style={[styles.description, dark && styles.descriptionDark]}>

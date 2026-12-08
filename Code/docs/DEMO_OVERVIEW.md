@@ -156,7 +156,7 @@ in memory only. (`attendance_tokens` held the earlier phone-shown codes and is n
 | Reservations | All loans, overdue shown (`is_overdue`) |
 | Returns to check | Flow 4 |
 | Requests | Flow 5, admin step |
-| Accounts | Directory people and admin-made accounts; create a student (with classes) or teacher, password optional (else set at first login) |
+| Accounts | Directory people and admin-made accounts; create a student (with classes) or teacher, password optional (else set at first login); reset a password; delete an account with everything that is theirs (refused while they have an item out; a teacher's classes are left with no teacher, requests waiting on them are cancelled) |
 | Faces | Who has a face; view or clear it |
 | Notifications | The admin's own notifications |
 | Checklist, Feedback | Unchanged from before |

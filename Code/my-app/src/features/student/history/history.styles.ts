@@ -67,6 +67,8 @@ export const historyStyles = StyleSheet.create({
     backgroundColor: '#ffffff',
   },
   card_active: { borderColor: RED_LINE },
+  // The loan a notification opened.
+  card_focused: { borderColor: Brand.red, borderWidth: 2.5 },
   card_overdue: { borderColor: Brand.red, backgroundColor: '#FFF7F8' },
   card_returned: { borderColor: GREEN_LINE },
   card_flagged: { borderColor: AMBER_LINE },

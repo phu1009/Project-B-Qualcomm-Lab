@@ -1,4 +1,4 @@
-import type { PropsWithChildren, ReactElement } from 'react';
+import type { ComponentRef, PropsWithChildren, ReactElement, RefObject } from 'react';
 import { ScrollView, StyleSheet, View, type RefreshControlProps } from 'react-native';
 import { Brand } from '@/constants/brand';
 import { AppHeader } from './AppHeader';
@@ -9,6 +9,7 @@ interface StudentShellProps {
   tab: NavTab;
   showProfile?: boolean;
   refreshControl?: ReactElement<RefreshControlProps>;
+  scrollRef?: RefObject<ComponentRef<typeof ScrollView> | null>;
 }
 
 // Page frame shared by the student screens: black header on top, scrolling
@@ -17,12 +18,14 @@ export function StudentShell({
   tab,
   showProfile = false,
   refreshControl,
+  scrollRef,
   children,
 }: PropsWithChildren<StudentShellProps>) {
   return (
     <View style={styles.screen}>
       <AppHeader />
       <ScrollView
+        ref={scrollRef}
         style={styles.scroll}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"

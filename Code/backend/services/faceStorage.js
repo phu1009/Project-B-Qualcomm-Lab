@@ -85,12 +85,17 @@ export const deleteUserFaces = async (userId) => {
   const { rows } = await pool.query(
     'DELETE FROM user_faces WHERE user_id = $1 RETURNING file_name', [userId],
   );
-  for (const row of rows) {
-    await unlinkQuietly(faceFilePath(row.file_name));
-    // Best effort: the face service also drops files it no longer finds at restart.
-    await postFace('/face/index/remove', { reference_file: row.file_name }).catch(() => {});
-  }
+  await removeFaceFiles(rows.map((row) => row.file_name));
   return rows.length;
+};
+
+// Files (and face-index entries) of user_faces rows already deleted.
+export const removeFaceFiles = async (fileNames) => {
+  for (const fileName of fileNames) {
+    await unlinkQuietly(faceFilePath(fileName));
+    // Best effort: the face service also drops files it no longer finds at restart.
+    await postFace('/face/index/remove', { reference_file: fileName }).catch(() => {});
+  }
 };
 
 // Removes files with no user_faces row (e.g. the account was deleted in SQL) and

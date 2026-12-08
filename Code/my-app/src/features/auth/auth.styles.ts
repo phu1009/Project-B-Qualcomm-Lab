@@ -95,9 +95,6 @@ export const authStyles = StyleSheet.create({
     backgroundColor: Brand.red,
     borderRadius: Radius.lg,
   },
-  buttonPressed: {
-    backgroundColor: Brand.redDark,
-  },
   buttonText: {
     color: '#ffffff',
     fontSize: 19,

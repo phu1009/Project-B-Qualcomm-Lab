@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
 import { statusStyles } from '@/styles/status.styles';
+import { pressedLook } from '@/components/ui/pressedLook';
 
 export default function IndexScreen() {
   const { user, status, error, refreshUser } = useAuth();
@@ -23,14 +24,14 @@ export default function IndexScreen() {
         <Pressable
           accessibilityRole="button"
           onPress={() => void refreshUser()}
-          style={statusStyles.button}
+          style={({ pressed }) => [statusStyles.button, pressed && pressedLook]}
         >
           <Text style={statusStyles.buttonText}>Retry</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
           onPress={() => router.replace('./login')}
-          style={statusStyles.textButton}
+          style={({ pressed }) => [statusStyles.textButton, pressed && pressedLook]}
         >
           <Text>Go to login</Text>
         </Pressable>

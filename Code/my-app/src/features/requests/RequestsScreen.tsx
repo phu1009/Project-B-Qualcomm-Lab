@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Linking, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Linking, ScrollView, Text, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { getErrorMessage } from '@/api/client';
 import {
@@ -11,6 +11,7 @@ import { PageTop } from '@/components/brand/PageTop';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { useAuth } from '@/context/AuthContext';
 import { screenStyles as s } from '@/features/shared/screen.styles';
+import { useFocusTarget } from '@/features/notifications/useFocusTarget';
 
 const TYPE_LABEL: Record<string, string> = {
   personal: 'personal project', coursework: 'coursework', extracurricular: 'extracurricular', teacher: 'teacher',
@@ -24,10 +25,12 @@ const title = (r: LabRequest) => (r.kind === 'lab_usage'
 const statusStyle = (status: string) =>
   status === 'approved' ? s.approved : status === 'denied' ? s.denied : s.pending;
 
-function RequestCard({ request, children }: { request: LabRequest; children?: React.ReactNode }) {
+function RequestCard({ request, focused, onLayout, children }: {
+  request: LabRequest; focused?: boolean; onLayout?: (event: LayoutChangeEvent) => void; children?: React.ReactNode;
+}) {
   const denial = request.approvals.find((a) => a.status === 'denied');
   return (
-    <View style={s.card}>
+    <View style={[s.card, focused && s.cardFocused]} onLayout={onLayout}>
       <Text style={s.cardTitle}>{title(request)}</Text>
       <Text style={s.detail}>{when(request.starts_at)} – {when(request.ends_at)}</Text>
       {request.requester_id ? <Text style={s.detail}>By {request.requester_id}</Text> : null}
@@ -96,6 +99,10 @@ export default function RequestsScreen() {
   const [mine, setMine] = useState<LabRequest[] | null>(null);
   const [toApprove, setToApprove] = useState<LabRequest[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // Opened from a notification: that request is outlined and scrolled to.
+  const { focusId, scrollRef, onFocusLayout } = useFocusTarget();
+  const focusProps = (r: LabRequest) =>
+    (r.id === focusId ? { focused: true, onLayout: onFocusLayout } : {});
 
   const load = useCallback(async () => {
     setError(null);
@@ -121,7 +128,7 @@ export default function RequestsScreen() {
   return (
     <View style={s.screen}>
       <PageTop />
-      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scrollRef} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         <Text style={s.title}>Requests</Text>
         <AppButton label="New request" onPress={() => router.push('./request-new')} />
         {error ? <InlineNotice message={error} tone="error" /> : null}
@@ -131,7 +138,7 @@ export default function RequestsScreen() {
             <Text style={s.subtitle}>Waiting for your approval</Text>
             {toApprove.length === 0 ? <Text style={s.description}>Nothing to decide right now.</Text> : null}
             {toApprove.map((r) => (
-              <RequestCard key={`a${r.id}`} request={r}>
+              <RequestCard key={`a${r.id}`} request={r} {...focusProps(r)}>
                 <DecisionBox request={r} onDone={() => void load()} />
               </RequestCard>
             ))}
@@ -142,7 +149,7 @@ export default function RequestsScreen() {
         {mine === null && !error ? <ActivityIndicator accessibilityLabel="Loading requests" /> : null}
         {mine?.length === 0 ? <Text style={s.description}>You have not made any requests.</Text> : null}
         {mine?.map((r) => (
-          <RequestCard key={r.id} request={r}>
+          <RequestCard key={r.id} request={r} {...focusProps(r)}>
             {r.status === 'pending' ? (
               <AppButton label="Cancel request" onPress={() => void cancel(r.id)} variant="secondary" />
             ) : null}

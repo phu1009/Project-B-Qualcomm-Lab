@@ -17,6 +17,8 @@ import { ReturnItemModal } from './ReturnItemModal';
 import { FeedbackModal } from './FeedbackModal';
 import { historyStyles as s } from './history.styles';
 import { useMyReservations } from './useMyReservations';
+import { useFocusTarget } from '@/features/notifications/useFocusTarget';
+import { pressedLook } from '@/components/ui/pressedLook';
 
 const FILTERS: { value: HistoryScope; label: string }[] = [
   { value: 'active', label: 'Borrowing' },
@@ -25,7 +27,10 @@ const FILTERS: { value: HistoryScope; label: string }[] = [
 ];
 
 export default function HistoryScreen() {
-  const [scope, setScope] = useState<HistoryScope>('active');
+  // Opened from a notification: the All tab (the loan may since have been returned),
+  // that loan outlined and scrolled to.
+  const { focusId, scrollRef, onFocusLayout } = useFocusTarget();
+  const [scope, setScope] = useState<HistoryScope>(focusId === null ? 'active' : 'all');
   const { data, page, setPage, total, limit, loading, error, refetch } = useMyReservations(scope);
   const [pendingReturn, setPendingReturn] = useState<Reservation | null>(null);
   const [returnError, setReturnError] = useState<string | null>(null);
@@ -66,6 +71,7 @@ export default function HistoryScreen() {
   return (
     <StudentShell
       tab="history"
+      scrollRef={scrollRef}
       refreshControl={<RefreshControl refreshing={false} onRefresh={refetch} tintColor={Brand.red} />}
     >
       <View>
@@ -80,7 +86,7 @@ export default function HistoryScreen() {
             accessibilityRole="tab"
             accessibilityState={{ selected: scope === f.value }}
             onPress={() => changeScope(f.value)}
-            style={[s.filter, scope === f.value && s.filterOn]}
+            style={({ pressed }) => [s.filter, scope === f.value && s.filterOn, pressed && pressedLook]}
           >
             <Text style={[s.filterText, scope === f.value && s.filterTextOn]}>{f.label}</Text>
           </Pressable>
@@ -110,7 +116,13 @@ export default function HistoryScreen() {
         </View>
       ) : (
         data.map((reservation) => (
-          <ReservationCard key={reservation.id} reservation={reservation} onReturn={openReturn} />
+          <ReservationCard
+            key={reservation.id}
+            reservation={reservation}
+            onReturn={openReturn}
+            focused={reservation.id === focusId}
+            onLayout={reservation.id === focusId ? onFocusLayout : undefined}
+          />
         ))
       )}
 
